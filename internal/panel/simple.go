@@ -17,7 +17,6 @@ import (
 	"html/template"
 	"io"
 	"net/http"
-	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -148,6 +147,14 @@ type share struct {
 	Max       int    `json:"max_downloads"`
 	Downloads int    `json:"downloads"`
 	Password  bool   `json:"password"`
+	Mode      string `json:"mode"` // page | direct
+	Kind      string `json:"kind"` // download | inbox
+	RateKbps  int    `json:"rate_kbps,omitempty"`
+	Notify    bool   `json:"notify,omitempty"`
+	Base      string `json:"base,omitempty"` // the address the link was made for
+	MaxMB     int    `json:"max_mb,omitempty"`
+	UsedBytes int64  `json:"used_bytes,omitempty"`
+	RevokedAt int64  `json:"revoked_at,omitempty"`
 	root      string
 	pwHash    string
 	byID      int64
@@ -155,8 +162,10 @@ type share struct {
 
 func (a *App) shareByID(id string) (share, error) {
 	var s share
-	err := a.db.QueryRow(`SELECT id, host, path, root, created_by, created_by_id, created_at, expires_at, max_downloads, downloads, pw_hash FROM shares WHERE id=?`, id).
-		Scan(&s.ID, &s.Host, &s.Path, &s.root, &s.CreatedBy, &s.byID, &s.CreatedAt, &s.ExpiresAt, &s.Max, &s.Downloads, &s.pwHash)
+	var notify int
+	err := a.db.QueryRow(`SELECT id, host, path, root, created_by, created_by_id, created_at, expires_at, max_downloads, downloads, pw_hash, mode, kind, rate_kbps, notify, base, max_mb, used_bytes, revoked_at FROM shares WHERE id=?`, id).
+		Scan(&s.ID, &s.Host, &s.Path, &s.root, &s.CreatedBy, &s.byID, &s.CreatedAt, &s.ExpiresAt, &s.Max, &s.Downloads, &s.pwHash, &s.Mode, &s.Kind, &s.RateKbps, &notify, &s.Base, &s.MaxMB, &s.UsedBytes, &s.RevokedAt)
+	s.Notify = notify == 1
 	s.Password = s.pwHash != ""
 	return s, err
 }
@@ -183,7 +192,7 @@ func (a *App) shares(host string) []share {
 }
 
 func (s share) usable() bool {
-	return time.Now().Unix() < s.ExpiresAt && (s.Max == 0 || s.Downloads < s.Max)
+	return s.RevokedAt == 0 && time.Now().Unix() < s.ExpiresAt && (s.Max == 0 || s.Downloads < s.Max)
 }
 
 var sharePage = template.Must(template.New("s").Parse(`<!doctype html><html lang="{{.Lang}}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -216,6 +225,10 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 	if s.Max > 0 {
 		view["Left"] = T(lang, "share.left", map[string]any{"n": s.Max - s.Downloads})
 	}
+	if s.Kind == "inbox" {
+		a.handleInbox(w, r, s, lang)
+		return
+	}
 	if r.Method != "POST" {
 		sharePage.Execute(w, view)
 		return
@@ -230,27 +243,7 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// count first, so a limit of one cannot be raced
-	res, err := a.db.Exec(`UPDATE shares SET downloads=downloads+1 WHERE id=? AND (max_downloads=0 OR downloads<max_downloads) AND expires_at>?`, s.ID, time.Now().Unix())
-	if n, _ := res.RowsAffected(); err != nil || n == 0 {
-		w.WriteHeader(404)
-		sharePage.Execute(w, map[string]any{"Lang": lang, "Gone": true, "T": texts})
-		return
-	}
-	ag, err := a.agent(s.Host)
-	if err != nil {
-		http.Error(w, "host offline", 502)
-		return
-	}
-	rc, err := ag.Stream(r.Context(), "POST", "/v1/files/download", map[string]any{"root": s.root, "path": s.Path})
-	if err != nil {
-		http.Error(w, "file unavailable", 404)
-		return
-	}
-	defer rc.Close()
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(path.Base(s.Path)))
-	io.Copy(w, rc)
+	a.serveShareFile(w, r, s)
 }
 
 var shareIDEnc = base32.NewEncoding("abcdefghijkmnpqrstuvwxyz23456789").WithPadding(base32.NoPadding)
@@ -296,19 +289,17 @@ func init() {
 	change.Register(change.Kind{
 		Name: "file.share", Perm: "files.read", Scope: "files:write", Title: "kind.file.share", CLI: "berth file share {{.path}}", Redact: []string{"password"},
 		Params: change.ParamSchema{Props: map[string]change.Prop{"path": {Type: "string"}, "hours": {Type: "integer", Desc: "valid for (1-720, default 24)"},
-			"max_downloads": {Type: "integer", Desc: "0 = no limit"}, "password": {Type: "string", Desc: "optional"}}, Required: []string{"path"}},
+			"max_downloads": {Type: "integer", Desc: "0 = no limit"}, "password": {Type: "string", Desc: "optional"},
+			"mode": {Type: "string", Enum: []string{"page", "direct"}}, "kind": {Type: "string", Enum: []string{"download", "inbox"}, Desc: "inbox: people upload into the folder"},
+			"rate_kbps": {Type: "integer", Desc: "per download, 0 = no limit"}, "notify": {Type: "boolean"}, "base": {Type: "string", Desc: "lan | public: which address the link uses"},
+			"max_mb": {Type: "integer", Desc: "inbox: total upload size"}}, Required: []string{"path"}},
 		Plan: func(env change.Env, raw json.RawMessage) (change.Plan, error) {
-			var p struct {
-				Path     string
-				Hours    int
-				Max      int `json:"max_downloads"`
-				Password string
-			}
+			var p shareParams
 			json.Unmarshal(raw, &p)
 			if p.Hours == 0 {
 				p.Hours = 24
 			}
-			if p.Hours < 1 || p.Hours > 720 || p.Max < 0 {
+			if p.Hours < 1 || (p.Hours > 720 && p.Hours != shareForever) || p.Max < 0 || p.RateKbps < 0 || p.MaxMB < 0 {
 				return change.Plan{}, errs.New(400, "share.bad")
 			}
 			key := "plan.file.share"
@@ -319,12 +310,7 @@ func init() {
 		},
 		Apply: func(env change.Env, raw json.RawMessage) (any, *change.UndoRecipe, error) {
 			a := svc(env)
-			var p struct {
-				Path     string
-				Hours    int
-				Max      int `json:"max_downloads"`
-				Password string
-			}
+			var p shareParams
 			json.Unmarshal(raw, &p)
 			if p.Hours == 0 {
 				p.Hours = 24
@@ -344,8 +330,11 @@ func init() {
 			if err := a.call(env.Ctx, env.Host, "POST", "/v1/files/stat", map[string]string{"root": root, "path": p.Path}, &st); err != nil {
 				return nil, nil, err
 			}
-			if st.Dir {
-				return nil, nil, errs.New(400, "share.not_file")
+			if p.Kind == "inbox" && !st.Dir {
+				return nil, nil, errs.New(400, "share.not_dir")
+			}
+			if st.Dir && p.Kind != "inbox" {
+				p.Mode = "page" // a folder downloads as one zip, from its page
 			}
 			b := make([]byte, 15)
 			rand.Read(b)
@@ -357,12 +346,19 @@ func init() {
 				}
 			}
 			now := time.Now()
-			if _, err := a.db.Exec(`INSERT INTO shares(id, host, path, root, created_by, created_by_id, created_at, expires_at, max_downloads, pw_hash) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-				id, env.Host, p.Path, root, env.ActorName, uid, now.Unix(), now.Add(time.Duration(p.Hours)*time.Hour).Unix(), p.Max, h); err != nil {
+			if p.Mode != "direct" {
+				p.Mode = "page"
+			}
+			if p.Kind != "inbox" {
+				p.Kind = "download"
+			}
+			base := a.shareBase(p.Base)
+			if _, err := a.db.Exec(`INSERT INTO shares(id, host, path, root, created_by, created_by_id, created_at, expires_at, max_downloads, pw_hash, mode, kind, rate_kbps, notify, base, max_mb) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+				id, env.Host, p.Path, root, env.ActorName, uid, now.Unix(), now.Add(time.Duration(p.Hours)*time.Hour).Unix(), p.Max, h, p.Mode, p.Kind, p.RateKbps, boolInt(p.Notify), base, p.MaxMB); err != nil {
 				return nil, nil, err
 			}
 			u2, _ := json.Marshal(map[string]string{"id": id})
-			return map[string]string{"id": id, "url": a.publicURL() + "/s/" + id}, &change.UndoRecipe{Kind: "file.unshare", Params: u2}, nil
+			return map[string]string{"id": id, "url": base + "/s/" + id}, &change.UndoRecipe{Kind: "file.unshare", Params: u2}, nil
 		},
 	})
 	change.Register(change.Kind{
@@ -389,14 +385,16 @@ func init() {
 			if u, err := a.userByID(uid); err != nil || u.Role != RoleSuper && s.byID != uid {
 				return nil, nil, errs.New(403, "share.not_yours")
 			}
-			a.db.Exec(`DELETE FROM shares WHERE id=?`, p.ID)
+			a.db.Exec(`UPDATE shares SET revoked_at=? WHERE id=?`, time.Now().Unix(), p.ID) // kept for the statistics
 			return nil, nil, nil
 		},
 	})
 	// expired links are removed once a day after a week
 	cronHooks = append(cronHooks, func(a *App, at time.Time) {
 		if at.Hour() == 4 && at.Minute() == 7 {
-			a.db.Exec(`DELETE FROM shares WHERE expires_at < ?`, at.AddDate(0, 0, -7).Unix())
+			old := at.AddDate(0, 0, -90).Unix() // links and their records stay three months for the statistics
+			a.db.Exec(`DELETE FROM share_hits WHERE share_id IN (SELECT id FROM shares WHERE expires_at < ? OR (revoked_at > 0 AND revoked_at < ?))`, old, old)
+			a.db.Exec(`DELETE FROM shares WHERE expires_at < ? OR (revoked_at > 0 AND revoked_at < ?)`, old, old)
 		}
 	})
 }

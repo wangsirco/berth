@@ -23,7 +23,7 @@ for d in "$TMP"/docs/* "$TMP"/docs/.[!.]*; do
 done
 for f in $(find "$TMP/docs" -type f 2>/dev/null); do
   case "${f#"$TMP"/docs/}" in
-    brand/*.svg|screenshots/*.jpg|screenshots/*.png|plugins/PLUGIN-GUIDE.md) ;;
+    brand/*.svg|screenshots/*.jpg|screenshots/*.png|plugins/PLUGIN-GUIDE.md|plugins/MCP.md) ;;
     *) echo "unexpected file in the public docs: ${f#"$TMP"/}" >&2; exit 1 ;;
   esac
 done

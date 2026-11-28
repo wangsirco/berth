@@ -26,7 +26,8 @@ interface Data { items: NIC[]; routes: Route[]; dns: { servers: string[]; search
 
 const MAIN_KINDS = ['ethernet', 'wifi', 'vpn', 'bridge']
 
-export function Nics() {
+// lock: a card that cannot be edited here (the installer: the one this browser came in through)
+export function Nics({ lock }: { lock?: string } = {}) {
   const t = useT()
   const run = useChange()
   const { host } = useHost()
@@ -45,7 +46,7 @@ export function Nics() {
     <div className="space-y-4">
       {d.data.pending && <Pending at={d.data.rollback_at} onDone={() => void d.reload()} />}
       <div className="grid gap-3 xl:grid-cols-2">
-        {shown.map((n) => <NicCard key={n.name} n={n} live={live.get(n.name)} manage={manage && d.data!.nm} onEdit={() => setEdit(n)}
+        {shown.map((n) => <NicCard key={n.name} n={n} live={live.get(n.name)} manage={manage && d.data!.nm && n.name !== lock} onEdit={() => setEdit(n)}
           onToggle={(up) => run('system.nic.set', { name: n.name, up }, { host })} />)}
       </div>
       {hidden > 0 && <button className="text-[12.5px] text-acc hover:underline" onClick={() => setAll(true)}>{t('system.show_virtual', { n: hidden })}</button>}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -114,6 +115,7 @@ type fileParams struct {
 	Owner         string             `json:"owner"`
 	Group         string             `json:"group"`
 	Recursive     bool               `json:"recursive"`
+	FileMode      string             `json:"file_mode"` // recursive: files get this, folders get mode
 	ExpectMtime   int64              `json:"expect_mtime"`
 	ID            string             `json:"id"`
 	Prev          []files.ModeChange `json:"prev"`
@@ -295,6 +297,9 @@ func init() {
 
 	change.Register(fileKind("file.chmod", "medium", "berth file chmod {{.path}}", []string{"path"},
 		func(env change.Env, a *App, root string, p fileParams) (change.Plan, error) {
+			if p.Recursive && systemTree(p.Path) { // a whole system folder: never from here
+				return change.Plan{}, errs.New(409, "files.system_recursive", "path", p.Path)
+			}
 			return change.Plan{Summary: "plan.file.chmod", SummaryP: map[string]any{"path": p.Path, "mode": p.Mode, "owner": p.Owner, "group": p.Group},
 				Affected: []change.Object{fileObj(env.Host, p.Path)}, Undoable: true}, nil
 		},
@@ -303,7 +308,7 @@ func init() {
 				Prev      []files.ModeChange
 				Truncated bool
 			}
-			if err := a.fileCall(env, "chmod", map[string]any{"root": root, "path": p.Path, "mode": p.Mode, "owner": p.Owner, "group": p.Group, "recursive": p.Recursive}, &r); err != nil {
+			if err := a.fileCall(env, "chmod", map[string]any{"root": root, "path": p.Path, "mode": p.Mode, "file_mode": p.FileMode, "owner": p.Owner, "group": p.Group, "recursive": p.Recursive}, &r); err != nil {
 				return nil, nil, err
 			}
 			if r.Truncated {
@@ -494,6 +499,10 @@ func (a *App) handleUploadBegin(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	if in.Size < 0 { // an unknown size is only for upload links
+		a.fail(w, r, errs.New(400, "params.invalid", "name", "size"))
+		return
+	}
 	if err := a.tokenScope(r, "files:write"); err != nil {
 		a.fail(w, r, err)
 		return
@@ -553,3 +562,22 @@ func (a *App) handleUploadFinish(w http.ResponseWriter, r *http.Request) {
 	raw, _ := json.Marshal(map[string]string{"id": r.PathValue("id"), "path": in.Path})
 	a.runChange(w, r, r.PathValue("host"), "file.upload", raw)
 }
+
+// systemTree: folders whose whole tree must not be chmod'ed at once from the panel — the
+// system's own folders, Berth's and Docker's data, an app's program
+func systemTree(p string) bool {
+	p = "/" + strings.Trim(p, "/")
+	switch p {
+	case "/", "/etc", "/usr", "/boot", "/bin", "/sbin", "/lib", "/lib64", "/var", "/var/lib", "/var/log", "/proc", "/sys", "/dev", "/run",
+		"/root", "/home", "/srv", "/opt", "/mnt", "/media", "/srv/apps":
+		return true
+	}
+	for _, x := range []string{"/etc/", "/usr/", "/boot/", "/proc/", "/sys/", "/dev/", "/run/", "/var/lib/berth/", "/var/lib/docker/", "/var/lib/incus/"} {
+		if strings.HasPrefix(p+"/", x) {
+			return true
+		}
+	}
+	return appProgramRe.MatchString(p)
+}
+
+var appProgramRe = regexp.MustCompile(`^/srv/apps/[^/]+/app(/.*)?$`)

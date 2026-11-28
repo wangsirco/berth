@@ -572,7 +572,7 @@ func (a *App) channelsFor(category, host string) ([]notifyChannel, error) {
 		var cats string
 		rows.Scan(&c.id, &c.UserID, &c.Kind, &enc, &cats, &c.locale)
 		json.Unmarshal([]byte(cats), &c.Categories)
-		if !contains(c.Categories, category) {
+		if category != "shares" && !contains(c.Categories, category) { // a share link asks for its own notes
 			continue
 		}
 		if u, err := a.userByID(c.UserID); err != nil || !(u.Role == RoleSuper || len(u.Scope.Hosts) == 0 || contains(u.Scope.Hosts, host)) {

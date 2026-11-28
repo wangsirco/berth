@@ -1,0 +1,73 @@
+# Vaultwarden: a Bitwarden-compatible password manager. The official Alpine image carries
+# one statically linked program and the web vault; the two layers are pinned by digest.
+id: vaultwarden
+name: Vaultwarden
+category: security
+importance: critical        # 强烈建议备份
+summary:
+  zh-CN: 密码管理器，兼容 Bitwarden 的所有客户端（浏览器插件、手机、电脑）。
+  zh-TW: 密碼管理器，相容 Bitwarden 的所有用戶端（瀏覽器外掛、手機、電腦）。
+  en: Password manager, works with every Bitwarden client (browser extensions, phones, desktops).
+homepage: https://github.com/dani-garcia/vaultwarden
+license: AGPL-3.0
+version: 1.37.5
+origin: 官方发布 · Docker Hub vaultwarden/server:1.37.5-alpine（arm64）
+docker: vaultwarden        # the Docker template of the same app
+size_mb: 62
+memory_mb: 40
+sources:
+  - registry: registry-1.docker.io
+    repo: vaultwarden/server
+    sha256: 8849dead6525dbafb19fb52df9395a87c95f0fe744310e92ec5cbdea697d29b7
+    format: tar.gz
+    paths: [vaultwarden]
+  - registry: registry-1.docker.io
+    repo: vaultwarden/server
+    sha256: d927b034194609d65b10d190131de9b0a45d45653fb2339ac1f11f170e6955d5
+    format: tar.gz
+    paths: [web-vault/]
+exec: vaultwarden
+env:
+  DATA_FOLDER: "{{data}}"
+  WEB_VAULT_FOLDER: "{{app}}/web-vault"
+  ROCKET_ADDRESS: 127.0.0.1
+  ROCKET_PORT: "{{port}}"
+  DOMAIN: "{{url}}"
+  SIGNUPS_ALLOWED: "true"
+secrets:
+  ADMIN_TOKEN: generate
+port:
+  default: 8222
+  health: /alive
+needs_https: true           # the web vault encrypts in the browser: only over HTTPS
+folders:
+  data:
+    label: user_data
+    backup: required
+    note:
+      zh-CN: 密码库（db.sqlite3）、附件、发送的文件、密钥
+      zh-TW: 密碼庫（db.sqlite3）、附件、傳送的檔案、金鑰
+      en: The vault (db.sqlite3), attachments, sends, keys
+  config:
+    label: config
+    backup: recommended
+  cache:
+    label: cache
+    backup: never
+  logs:
+    label: logs
+    backup: never
+actions:
+  - id: open
+    kind: link
+    path: /
+  - id: admin
+    kind: link
+    path: /admin
+    secret: ADMIN_TOKEN
+  - id: import
+    kind: link
+    path: /#/tools/import
+import:
+  where: browser             # end-to-end encrypted: imported in the browser, not on the server
+  formats: [Bitwarden (json/csv), 1Password (1pux/csv), Chrome / Edge (csv), Firefox (csv), KeePass 2 (xml), LastPass (csv), Safari / Apple 密码 (csv)]

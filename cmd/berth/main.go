@@ -7,6 +7,7 @@ import (
 	"syscall"
 
 	"github.com/wangsirco/berth/internal/agent"
+	"github.com/wangsirco/berth/internal/agent/shares"
 	"github.com/wangsirco/berth/internal/cli"
 	"github.com/wangsirco/berth/internal/version"
 )
@@ -15,6 +16,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "agent" {
 		if err := runAgent(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "berth agent:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "webdav" { // one WebDAV share (a systemd unit Berth writes)
+		if err := shares.ServeDAV(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "berth webdav:", err)
 			os.Exit(1)
 		}
 		return

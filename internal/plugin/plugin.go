@@ -57,6 +57,9 @@ type Runtime struct {
 	MemMB   int               `yaml:"mem_mb,omitempty" json:"mem_mb,omitempty"`
 	CPUs    float64           `yaml:"cpus,omitempty" json:"cpus,omitempty"`
 	HasPage bool              `yaml:"page,omitempty" json:"page,omitempty"` // native: it serves a page on $PORT
+	// KeepRunning: it works in the background (timers, watching something), so by default it
+	// does not sleep when nobody opens its page; people can still change it
+	KeepRunning bool `yaml:"keep_running,omitempty" json:"keep_running,omitempty"`
 }
 
 type System struct {

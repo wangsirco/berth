@@ -313,4 +313,22 @@ var migrations = []string{
 	 ALTER TABLE wharf_link ADD COLUMN peer_lan TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE wharf_link ADD COLUMN peer_public TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE panel_links ADD COLUMN mode TEXT NOT NULL DEFAULT ''`,
+	// v52: 应用商店的原生应用（沙箱原生）：装在哪台主机、用哪个端口、授权了哪些文件夹、地址，以及它的密钥（加密）
+	`CREATE TABLE native_apps (host TEXT NOT NULL, id TEXT NOT NULL, spec TEXT NOT NULL, secrets_enc BLOB, created_by TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, PRIMARY KEY(host, id))`,
+	// v53: 分享链接升级——打开方式（下载页 / 直链）、收件链接、限速、下载通知、用哪个地址、撤销时间；每次下载 / 上传的记录（统计）
+	`ALTER TABLE shares ADD COLUMN mode TEXT NOT NULL DEFAULT 'page';
+	 ALTER TABLE shares ADD COLUMN kind TEXT NOT NULL DEFAULT 'download';
+	 ALTER TABLE shares ADD COLUMN rate_kbps INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE shares ADD COLUMN notify INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE shares ADD COLUMN base TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE shares ADD COLUMN max_mb INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE shares ADD COLUMN used_bytes INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE shares ADD COLUMN revoked_at INTEGER NOT NULL DEFAULT 0;
+	 CREATE TABLE share_hits (id INTEGER PRIMARY KEY AUTOINCREMENT, share_id TEXT NOT NULL, at INTEGER NOT NULL, ip TEXT NOT NULL, country TEXT NOT NULL DEFAULT '',
+		ua TEXT NOT NULL DEFAULT '', client TEXT NOT NULL DEFAULT '', bytes INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, name TEXT NOT NULL DEFAULT '');
+	 CREATE INDEX share_hits_share ON share_hits(share_id, at);
+	 CREATE INDEX share_hits_at ON share_hits(at)`,
+	// v54: 服务器下载器（aria2）的任务：下到哪、下完给谁、什么权限、要不要解压和查毒
+	`CREATE TABLE downloads (gid TEXT PRIMARY KEY, host TEXT NOT NULL, dir TEXT NOT NULL, owner TEXT NOT NULL DEFAULT '', grp TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT '',
+		extract INTEGER NOT NULL DEFAULT 0, scan INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT '', added_by TEXT NOT NULL DEFAULT '', added_at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0)`,
 }

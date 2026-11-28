@@ -6,14 +6,18 @@ import { useT } from '@/lib/i18n'
 import type { Container } from '@/lib/types'
 import { useEvents } from '@/lib/useEvents'
 import { ComposeDrawer, ComposeList, type Project } from './Compose'
+import { PANEL_PROJECTS, PanelServices } from './PanelServices'
 import { ContainerDrawer } from './ContainerDrawer'
 import { ContainerList } from './ContainerList'
 import { ImagesTab, NetworksTab, VolumesTab } from './Resources'
 import { UpdatesTab } from './Upkeep'
 import { TabBar } from '@/components/ui/Tabs'
+import { lazy, Suspense } from 'react'
+
+const Templates = lazy(() => import('../store/StorePage'))
 
 // 应用 (compose projects, store apps among them) first, like 1Panel's 容器 → 编排
-const TABS = ['', 'list', 'updates', 'images', 'networks', 'volumes'] as const
+const TABS = ['', 'list', 'templates', 'updates', 'images', 'networks', 'volumes'] as const
 
 // Routes: containers (apps), containers/compose/:name, containers/list, containers/c/:name, containers/images…
 export default function ContainersPage() {
@@ -36,7 +40,8 @@ export default function ContainersPage() {
       <TabBar label={t('nav.containers')} value={tab} items={TABS.map((x) => ({ value: x, label: t('containers.tab_' + (x || 'apps')), to: hostPath(host, 'containers' + (x ? '/' + x : '')) }))} />
       {list.error && <Notice tone="bad">{list.error.message}</Notice>}
       {tab === 'list' && <ContainerList list={list.data?.items ?? []} reload={reload} onLogs={(c) => nav(hostPath(host, 'containers/c/' + encodeURIComponent(c.name)) + '?tab=logs')} />}
-      {tab === '' && <ComposeList list={projects.data?.items ?? []} reload={reload} />}
+      {tab === '' && <><PanelServices /><ComposeList list={(projects.data?.items ?? []).filter((p) => !PANEL_PROJECTS.has(p.name))} reload={reload} /></>}
+      {tab === 'templates' && <Suspense fallback={null}><Templates base="containers/templates" sub={rest[1] ?? ''} /></Suspense>}
       {tab === 'updates' && <UpdatesTab />}
       {tab === 'images' && <ImagesTab />}
       {tab === 'networks' && <NetworksTab />}

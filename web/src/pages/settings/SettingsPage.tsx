@@ -1,5 +1,5 @@
 import { Download } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useChange } from '@/components/change/ChangeDialog'
 import { ImportDialog } from '@/components/import/ImportDialog'
 import { NoEntryConfirm, PublicAccessSettings } from '@/components/access/PublicAccess'
@@ -42,13 +42,28 @@ function General() {
   const [users, setUsers] = useState<string[]>([])
   const [importing, setImporting] = useState<'1panel' | 'npm' | 'caddyfile' | null>(null)
   const [askNoEntry, setAskNoEntry] = useState(false)
-  useEffect(() => { if (s.data) setV({ ...s.data.values, 'access.allow_cidrs': (s.data.values['access.allow_cidrs'] ?? '').split(/[,\n]/).join('\n') }) }, [s.data])
+  // a reload (after a save, or anyone else's change) refreshes the fields not being edited
+  // here; what the person is typing stays
+  const prev = useRef<Record<string, string>>({})
+  const saving = useRef(false)
+  useEffect(() => {
+    if (!s.data) return
+    const fresh: Record<string, string> = { ...s.data.values, 'access.allow_cidrs': (s.data.values['access.allow_cidrs'] ?? '').split(/[,\n]/).join('\n') }
+    setV((cur) => {
+      if (saving.current) return fresh
+      const out = { ...fresh }
+      for (const [k, x] of Object.entries(cur)) if ((prev.current[k] ?? '') !== x) out[k] = x // edited, not saved yet
+      return out
+    })
+    saving.current = false
+    prev.current = fresh
+  }, [s.data])
   useEffect(() => { get<{ items: { name: string }[] }>('/api/v1/hosts/local/system/users').then((r) => setUsers(r.items.map((u) => u.name))).catch(() => {}) }, [])
   if (!s.data) return null
   const orig: Record<string, string> = { ...s.data.values, 'access.allow_cidrs': (s.data.values['access.allow_cidrs'] ?? '').split(/[,\n]/).join('\n') }
   const changed = Object.fromEntries(Object.entries(v).filter(([k, x]) => (orig[k] ?? '') !== x))
   const dropsEntry = (orig['access.entry'] ?? '') !== '' && changed['access.entry'] === ''
-  const save = () => run('settings.update', { values: changed }, { url: '/api/v1/settings' + (dropsEntry ? '?no_entry=1' : ''), onDone: () => void s.reload() })
+  const save = () => run('settings.update', { values: changed }, { url: '/api/v1/settings' + (dropsEntry ? '?no_entry=1' : ''), onDone: () => { saving.current = true; void s.reload() } })
   const set = (k: string) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value })
   const list = (k: string) => (v[k] ?? '').split(',').map((x) => x.trim()).filter(Boolean)
   const has = (k: string, x: string) => list(k).includes(x)
@@ -105,7 +120,7 @@ function General() {
         <Field label={t('settings.trash_days')} hint="1–365" className="pb-3"><Input type="number" className="w-24" value={v['files.trash_days'] || '30'} onChange={set('files.trash_days')} /></Field>
       </Box>
       <PanelSnapshot />
-      <div className="sticky bottom-9 flex items-center gap-2 rounded-[var(--radius-box)] border border-line bg-canvas px-4 py-2.5 shadow-sm">
+      <div className="sticky bottom-12 flex items-center gap-2 rounded-[var(--radius-box)] border border-line bg-canvas px-4 py-2.5 shadow-sm">
         <span className="text-[12.5px] text-mute">{Object.keys(changed).length ? t('settings.changed', { n: Object.keys(changed).length }) : t('settings.no_change')}</span>
         <Button className="ml-auto" disabled={!Object.keys(changed).length} onClick={() => setV(orig)}>{t('compose.discard')}</Button>
         <Button variant="primary" disabled={!Object.keys(changed).length} onClick={() => (dropsEntry ? setAskNoEntry(true) : save())}>{t('action.settings.update')}</Button>

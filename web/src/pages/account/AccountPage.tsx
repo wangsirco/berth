@@ -1,3 +1,4 @@
+import { AccentPicker } from '@/components/ui/AccentPicker'
 import { useState } from 'react'
 import { useApi } from '@/lib/hooks'
 import { Box, Notice } from '@/components/ui/Box'
@@ -48,6 +49,7 @@ export default function AccountPage() {
             <Field label={t('account.theme')}>
               <Segmented<Theme> value={theme} onChange={setTheme} options={(['system', 'light', 'dark'] as Theme[]).map((v) => ({ value: v, label: t('theme.' + v) }))} />
             </Field>
+            <Field label={t('theme.accent')}><AccentPicker /></Field>
             <div className="px-4 py-2"><QuickToggle /></div>
             <div className="px-4 py-3"><Button variant="primary" onClick={() => void saveProfile()}>{t('common.save')}</Button></div>
           </Box>

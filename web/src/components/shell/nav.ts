@@ -13,6 +13,8 @@ export const GROUPS: NavGroup[] = [
     { key: 'vms', path: 'vms', perm: 'vms.view' },
     { key: 'db', path: 'db', perm: 'db.view' },
     { key: 'files', path: 'files', perm: 'files.read' },
+    { key: 'shares', path: 'shares', perm: 'files.read' },
+    { key: 'downloads', path: 'downloads', perm: 'files.write' },
     { key: 'cron', path: 'cron', perm: 'system.view' },
   ] },
   { key: 'net', items: [
@@ -33,6 +35,7 @@ export const GROUPS: NavGroup[] = [
   ] },
   { key: 'server', items: [
     { key: 'system', path: 'system', perm: 'system.view' },
+    { key: 'resources', path: 'resources', perm: 'system.view' },
     { key: 'hosts', path: 'hosts', perm: 'settings.manage' },
     { key: 'links', path: 'links', perm: 'settings.manage' },
     { key: 'plugins', path: 'plugins', perm: 'extensions.use' },

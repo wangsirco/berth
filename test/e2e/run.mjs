@@ -56,8 +56,20 @@ function totp(secret, at = Date.now()) {
 }
 const results = []
 const ONLY = process.env.E2E_ONLY?.split(',') // E2E_ONLY=vms,remote-desktop runs just those (after setup-login)
+// The e2e panel shares the real agent and its Caddy: a spec that changes sites loads a Caddy
+// config without the main panel's names (mini.lan, the public name, the entry). When that
+// happens, restart the main panel (it loads its own config again on start) so mini stays usable.
+function guardMainPanel() {
+  try {
+    const code = sh('ssh', [HOST, "curl -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve mini.lan:443:127.0.0.1 https://mini.lan/ || true"])
+    if (code === '000') { sh('ssh', [HOST, 'systemctl restart berth-panel']); console.log('    (main panel restarted: its Caddy sites were replaced by the e2e panel)') }
+  } catch {}
+}
 async function spec(name, fn) {
   if (ONLY && name !== 'setup-login' && !ONLY.includes(name)) return
+  try { return await specRun(name, fn) } finally { guardMainPanel() }
+}
+async function specRun(name, fn) {
   const t0 = Date.now()
   try { await fn(); results.push([name, 'ok', Date.now() - t0]); console.log(`✓ ${name}`) } catch (e) {
     results.push([name, 'FAIL', Date.now() - t0, e.message]); console.log(`✗ ${name}: ${e.message}`)
@@ -94,7 +106,7 @@ async function until(pg, fn, timeout = 10000, arg) {
     await sleep(500)
   }
 }
-const waitText = (s, timeout = 10000) => page.waitForFunction((x) => document.body.innerText.includes(x), { timeout }, s)
+const waitText = (s, timeout = 10000) => page.waitForFunction((x) => document.body.innerText.includes(x), { timeout }, s).catch((e) => { throw new Error(`text "${s}" not shown: ${e.message}`) })
 const api = (path, init = {}) => page.evaluate(async (p, i) => { const r = await fetch(p, i); return { status: r.status, body: await r.json().catch(() => null) } }, path, init)
 
 const browser = await puppeteer.launch({ executablePath: browserPath, headless: true, acceptInsecureCerts: true, args: ['--ignore-certificate-errors', '--no-first-run'] })
@@ -111,24 +123,38 @@ const PASSWORD = 'e2e-' + Math.random().toString(36).slice(2) + '-pass'
 let secret = ''
 
 await spec('setup-login', async () => {
+  // the full-screen installer: splash, language, region, this machine, the administrator…
   await page.goto(`${BASE}/setup/${setupCode}`)
+  await page.waitForSelector('[data-splash]', { timeout: 10000 })
+  await page.screenshot({ path: OUT + 'installer-splash.png' })
+  await click('[data-splash]')
+  await page.waitForSelector('[data-installer]')
+  await click('[data-locale="zh-CN"]')
+  await page.screenshot({ path: OUT + 'installer-language.png' })
+  const next = () => click('[data-testid=inst-next]:not([disabled])', 60000)
+  await next() // language
+  await waitText('地区和时区')
+  await next() // region
+  await waitText('处理器', 15000) // this machine, read before anyone signs in
+  await page.screenshot({ path: OUT + 'installer-machine.png' })
+  await next()
   await fill('用户名', 'e2e')
   await fill('显示名称', 'E2E')
   await fill('密码', PASSWORD)
   await fill('再输一次密码', PASSWORD)
-  await click(btn('创建并登录'))
-  await page.waitForFunction(() => location.pathname === '/welcome', { timeout: 10000 })
-  await click(btn('下一步')) // basics
-  await waitText('谁能打开面板')
-  await waitText('公网直接访问', 20000) // the public access picker, after the network check
-  await page.screenshot({ path: OUT + 'welcome-access.png', fullPage: true })
+  await click(btn('创建并继续'))
+  // …then signed in: network, access, names, security, personal, accounts, storage, extensions, AI
+  await page.waitForFunction(() => location.pathname === '/welcome', { timeout: 15000 })
+  await waitText('这台机器的网卡', 15000)
+  await page.screenshot({ path: OUT + 'installer-network.png' })
+  await next() // network
+  await waitText('公网直接访问', 20000)
   await fill('安全入口', '') // keep the e2e panel reachable without an entry path
-  await click(btn('下一步')) // access
-  await waitText('内网域名（推荐）') // recommended, on by default; skipped here (the local-name spec walks it)
+  await next() // access
   await waitText('不用记 IP 和端口')
-  await page.screenshot({ path: OUT + 'welcome-localname.png', fullPage: true })
-  await click(btn('先不开，以后再说'))
+  await next() // names: optional
   await waitText('保护你的账号')
+  assert(!(await page.$('[data-testid=confirm]')), 'no preview dialogs in the installer')
   await click(btn('设置验证器'))
   await waitText('用验证器 App 扫描')
   secret = await page.$eval('p.num.break-all', (e) => e.textContent.trim())
@@ -139,18 +165,39 @@ await spec('setup-login', async () => {
   await click(btn('完成'))
   await click('::-p-aria([name="密码 + 二步验证 输入密码后，还要验证码或 Passkey。（Passkey 单独登录也可以，它本身就包含两重验证。）"][role="radio"])')
   await sleep(500)
-  await click(btn('下一步')) // security
-  await waitText('已经在跑的容器')
-  // untick everything: adoption is tested separately
-  for (const cb of await page.$$('label input[type=checkbox]')) if (await cb.evaluate((e) => e.checked)) await cb.click()
-  await click(btn('下一步'))
-  // a server without the desktop gets one more step: leave it for later
-  await page.waitForFunction(() => /开始使用|这台服务器的桌面/.test(document.body.innerText), { timeout: 10000 })
-  if (await page.evaluate(() => document.body.innerText.includes('这台服务器的桌面'))) await click(btn('下一步'))
-  await waitText('建第一个网站')
-  await page.screenshot({ path: OUT + 'welcome-next.png' })
-  await click(btn('开始使用'))
-  await page.waitForFunction(() => location.pathname.endsWith('/overview'), { timeout: 10000 })
+  await next() // security
+  await waitText('面板的名字')
+  await page.screenshot({ path: OUT + 'installer-personal.png' })
+  await next() // personal (same host name: nothing to change)
+  await waitText('还有别人要用吗')
+  await next() // accounts
+  await waitText('装着系统和面板的硬盘不能格式化')
+  await page.screenshot({ path: OUT + 'installer-storage.png', fullPage: true })
+  await next() // storage
+  await waitText('只装你需要的')
+  for (const cb of await page.$$('[data-installer] label input[type=checkbox]')) if (await cb.evaluate((e) => e.checked)) await cb.click() // extensions and adoption are tested elsewhere
+  await page.screenshot({ path: OUT + 'installer-extensions.png' })
+  await next() // extensions
+  await waitText('让 AI 助手代你工作')
+  await click('[data-ai-preset=auto]')
+  await waitText('这很危险')
+  assert(await page.$eval('[data-testid=inst-next]', (b) => b.disabled), 'approve-everything needs the phrase')
+  await page.screenshot({ path: OUT + 'installer-ai-auto.png' })
+  await click('[data-ai-preset=ops]')
+  await click(btn('生成令牌'))
+  await waitText('令牌只显示这一次', 15000)
+  await page.screenshot({ path: OUT + 'installer-ai.png', fullPage: true })
+  await next() // AI
+  await page.waitForSelector('[data-apply]')
+  await waitText('100%', 60000)
+  await page.screenshot({ path: OUT + 'installer-apply.png' })
+  await next() // apply
+  await page.waitForSelector('[data-done]')
+  await page.screenshot({ path: OUT + 'installer-done.png', fullPage: true })
+  await click(btn('直接开始'))
+  await page.waitForFunction(() => location.pathname.endsWith('/overview'), { timeout: 15000 })
+  const toks = (await api('/api/v1/tokens')).body
+  assert(JSON.stringify(toks).includes('AI 助手（日常运维）'), 'the AI token was made')
   // sign out, sign in with password + code
   await api('/api/v1/auth/logout', { method: 'POST', headers: { 'X-CSRF-Token': await page.evaluate(() => fetch('/api/v1/me').then((r) => r.json()).then((m) => m.csrf)) } })
   await page.goto(`${BASE}/login`)
@@ -310,9 +357,11 @@ await spec('public-access', async () => {
   await waitText('Tailscale 私有网络')
   for (const s of ['公网直接访问', 'Cloudflare 隧道', '只在局域网', '现在：只允许下面名单里的地址打开面板']) await waitText(s)
   await click(text('公网直接访问'))
-  await waitText('先在下面设置安全入口并保存')
+  await waitText('还没有设置安全入口')
   await page.screenshot({ path: OUT + 'public-access.png', fullPage: true })
-  assert(await page.$eval(btn('开启公网访问'), (e) => e.disabled), 'no entry: the button waits')
+  await click(btn('开启公网访问')) // without an entry it asks again, with what it means
+  await waitText('不用安全入口？')
+  await click(btn('取消'))
   // with an entry it opens; the settings page then says so and offers closing it
   const on = await put({ 'access.entry': '/e2e-public1', 'access.public': '1' })
   assert(on.status === 200 && on.body.status === 'done', 'on: ' + JSON.stringify(on.body))
@@ -375,7 +424,7 @@ await spec('store-install-site', async () => {
   const name = 'e2e-tools'
   // a failed earlier run may have left it installed; the e2e panel's database is wiped each run
   sh('ssh', [HOST, `cd /srv/berth/stacks/${name} 2>/dev/null && docker compose -p ${name} down -v >/dev/null 2>&1; rm -rf /srv/berth/stacks/${name} /srv/berth/apps/${name}`])
-  await page.goto(`${BASE}/local/store`)
+  await page.goto(`${BASE}/local/containers/templates`)
   await fill('搜索应用', 'IT')
   await click(text('IT 工具箱'))
   await fill('实例名', name)
@@ -490,7 +539,7 @@ await spec('access-waf', async () => {
   await page.screenshot({ path: OUT + 'network-access.png' })
   await click('::-p-text(WAF)')
   await waitText('还没有网站开启 WAF')
-  await click('::-p-text(Cloudflare)')
+  await page.goto(`${BASE}/local/cloudflare`) // its own page now
   await waitText('连接 Cloudflare') // no account yet: the connect wizard
 })
 
@@ -730,6 +779,367 @@ await spec('wharf-public-probe', async () => {
   await page.screenshot({ path: OUT + 'wharf-public-probe.png' })
 })
 
+await spec('native-app', async () => {
+  // the store's sandboxed native app, end to end on the real machine: Vaultwarden
+  const on = (cmd) => sh('ssh', [HOST, cmd])
+  const alive = (port) => on(`curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:${port}/alive || true`)
+  on('rm -rf /srv/e2e-grant && mkdir -p /srv/e2e-grant')
+  try {
+    let c = await change('napp.install', { id: 'vaultwarden', port: 18222 })
+    assert(c.status === 'done', 'install: ' + c.status + ' ' + JSON.stringify(c.error ?? c.log?.slice?.(-5)))
+    assert(alive(18222) === '200', 'answers after install')
+    const unit = on('cat /etc/systemd/system/berth-native-vaultwarden.service')
+    for (const w of ['User=app-vaultwarden', 'ProtectSystem=strict', 'NoNewPrivileges=yes', 'SocketBindAllow=tcp:18222', 'EnvironmentFile=-/srv/apps/vaultwarden/.secrets.env'])
+      assert(unit.includes(w), 'unit has ' + w)
+    assert(!unit.includes('ADMIN_TOKEN'), 'the admin token stays out of the unit file')
+    assert(on('ps -o user= -C vaultwarden').includes('app-vaultwarden'), 'runs as its own user')
+    assert(on("stat -c '%U %a' /srv/apps/vaultwarden/.secrets.env") === 'root 600', 'secrets file root-only')
+    // the sandbox: its own user cannot write outside its folders
+    assert(on("systemd-run --wait --pipe -q -p User=app-vaultwarden -p ProtectSystem=strict -p ReadWritePaths=/srv/apps/vaultwarden/data sh -c 'touch /srv/e2e-grant/x 2>&1 || echo denied' || true").includes('denied'), 'cannot write an ungranted folder')
+    const list = (await api('/api/v1/hosts/local/store-apps')).body
+    assert(list.installed.some((x) => x.id === 'vaultwarden' && x.active === 'active'), 'listed as running')
+    // port change: the app follows
+    c = await change('napp.set', { id: 'vaultwarden', port: 18223 })
+    assert(c.status === 'done' && alive(18223) === '200' && alive(18222) !== '200', 'moved to the new port')
+    // a granted folder: ACL in place, writable from the service
+    c = await change('napp.set', { id: 'vaultwarden', grants: [{ key: 'test', path: '/srv/e2e-grant', write: true }] })
+    assert(c.status === 'done' && on('getfacl -p /srv/e2e-grant').includes('user:app-vaultwarden:rwx'), 'granted with an ACL')
+    c = await change('napp.set', { id: 'vaultwarden', grants: [] })
+    assert(!on('getfacl -p /srv/e2e-grant').includes('app-vaultwarden'), 'grant withdrawn')
+    // stop / start
+    await change('napp.power', { id: 'vaultwarden', action: 'stop' })
+    assert(alive(18223) !== '200', 'stopped')
+    await change('napp.power', { id: 'vaultwarden', action: 'start' })
+    for (let i = 0; i < 20 && alive(18223) !== '200'; i++) await sleep(1000)
+    assert(alive(18223) === '200', 'started again')
+    // uninstall keeping the data, then undo: back with its data
+    on('touch /srv/apps/vaultwarden/data/e2e-mark')
+    c = await change('napp.remove', { id: 'vaultwarden', keep_data: true })
+    assert(c.status === 'done' && on('test -f /srv/apps/vaultwarden/data/e2e-mark && echo y') === 'y' && on('test -e /srv/apps/vaultwarden/app || echo gone') === 'gone', 'removed, data kept')
+    const rv = await post(`/api/v1/changes/${c.id}/revert`, {})
+    assert(rv.status === 200, 'undo uninstall')
+    const back = async () => (await api('/api/v1/hosts/local/store-apps')).body.installed.some((x) => x.id === 'vaultwarden' && x.active === 'active')
+    for (let i = 0; i < 90 && !(await back()); i++) await sleep(1000) // the undo is its own change: wait until it is done
+    assert(alive(18223) === '200' && on('test -f /srv/apps/vaultwarden/data/e2e-mark && echo y') === 'y', 'back with its data')
+  } finally {
+    await change('napp.remove', { id: 'vaultwarden', keep_data: false })
+    assert(on('test -e /srv/apps/vaultwarden || echo gone') === 'gone' && on('id app-vaultwarden 2>&1 || true').includes('no such user'), 'fully removed')
+    on('rm -rf /srv/e2e-grant')
+  }
+})
+
+await spec('native-app-ui', async () => {
+  // the store as a person uses it: card → wizard (all steps) → app page → uninstall wizard
+  const on = (cmd) => sh('ssh', [HOST, cmd])
+  try {
+    await page.goto(`${BASE}/local/containers/templates`)
+    await page.waitForSelector('[data-store-app=vaultwarden]', { timeout: 15000 })
+    await page.screenshot({ path: OUT + 'store.png' })
+    await click('::-p-xpath(//*[@data-store-app="vaultwarden"]//button[normalize-space(.)="安装"])')
+    await waitText('官方发布')
+    await page.screenshot({ path: OUT + 'store-wizard-about.png' })
+    await click(btn('下一步'))
+    await waitText('它能做的只有下面这些')
+    const portBox = '::-p-xpath(//*[@data-install-wizard]//input)'
+    await page.click(portBox, { clickCount: 3 })
+    await page.$eval(portBox, (e) => e.setSelectionRange(0, e.value.length))
+    await page.keyboard.type('18224')
+    await page.screenshot({ path: OUT + 'store-wizard-perms.png' })
+    await click(btn('下一步'))
+    await waitText('给它一个地址')
+    await click(btn('下一步'))
+    await waitText('丢了就找不回来')
+    await page.screenshot({ path: OUT + 'store-wizard-backup.png' })
+    await click('::-p-xpath(//*[@data-install-wizard]//label[contains(., "建定期备份")]//input)')
+    await click(btn('下一步'))
+    await waitText('再点一次继续')
+    await click(btn('仍然不备份'))
+    await waitText('确认一下')
+    await page.screenshot({ path: OUT + 'store-wizard-confirm.png' })
+    await click('[data-testid=napp-install]')
+    await click('[data-testid=confirm]:not([disabled])', 15000)
+    await page.waitForSelector('[data-app-detail=vaultwarden]', { timeout: 120000 })
+    await waitText('运行中', 30000)
+    await page.keyboard.press('Escape') // the task log closes
+    await sleep(500)
+    await page.screenshot({ path: OUT + 'store-app.png', fullPage: true })
+    assert(on(`curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18224/alive`) === '200', 'installed from the UI on the chosen port')
+    await click(btn('卸载'))
+    await page.waitForSelector('[data-uninstall-wizard]')
+    await page.screenshot({ path: OUT + 'store-uninstall.png' })
+    await click('::-p-xpath(//*[@role="dialog"]//button[normalize-space(.)="卸载"])')
+    await click('[data-testid=confirm]:not([disabled])', 15000)
+    for (let i = 0; i < 30 && on('test -e /srv/apps/vaultwarden/app || echo gone') !== 'gone'; i++) await sleep(1000)
+    assert(on('test -e /srv/apps/vaultwarden/app || echo gone') === 'gone' && on('test -d /srv/apps/vaultwarden/data && echo y') === 'y', 'uninstalled, data kept')
+    // Docker templates moved under Docker
+    await page.goto(`${BASE}/local/containers/templates`)
+    await waitText('模板', 15000)
+  } finally {
+    on('systemctl disable --now berth-native-vaultwarden 2>/dev/null; rm -f /etc/systemd/system/berth-native-vaultwarden.service; systemctl daemon-reload; rm -rf /srv/apps/vaultwarden; userdel app-vaultwarden 2>/dev/null; true')
+  }
+})
+
+await spec('resources', async () => {
+  // who uses the memory, panel services grouped and guarded, the live status bar
+  const r = (await api('/api/v1/hosts/local/resources')).body
+  const keys = r.groups.map((g) => g.key)
+  assert(keys.includes('core') && keys.includes('system'), 'groups: ' + keys)
+  const core = r.groups.find((g) => g.key === 'core').items.map((i) => i.name)
+  assert(core.includes('panelsvc.agent') && core.includes('panelsvc.edge'), 'panel services: ' + core)
+  assert(r.groups.find((g) => g.key === 'system').items.some((i) => i.desc), 'system services explained')
+  const refused = await post('/api/v1/hosts/local/changes/compose.down?plan=1', { name: 'berth-edge' })
+  assert(refused.status === 409 && JSON.stringify(refused.body).includes('panelsvc.cannot_stop'), 'the site gateway cannot be stopped: ' + refused.status)
+  const agentStop = await post('/api/v1/hosts/local/changes/system.service?plan=1', { name: 'berth-agent.service', action: 'stop' })
+  assert(agentStop.status === 409, 'the agent cannot be stopped')
+  await page.goto(`${BASE}/local/resources`)
+  await page.waitForSelector('[data-resources] [data-res-item]', { timeout: 20000 })
+  await page.screenshot({ path: OUT + 'resources.png', fullPage: true })
+  await page.goto(`${BASE}/local/containers`)
+  await click('[data-panel-services]')
+  await page.waitForSelector('[data-panel-service=edge]', { timeout: 15000 })
+  await page.screenshot({ path: OUT + 'panel-services.png' })
+  await page.waitForSelector('[data-status-usage]', { timeout: 15000 })
+  await page.goto(`${BASE}/local/overview`)
+  await page.waitForSelector('[data-resource-bar]', { timeout: 20000 })
+  await page.screenshot({ path: OUT + 'home-mem.png' })
+})
+
+await spec('sidebar', async () => {
+  // groups fold on their titles; dragging the edge narrow snaps to icons; ⌘B and double-click
+  await page.goto(`${BASE}/local/overview`)
+  await page.waitForSelector('[data-sidebar=full]')
+  await click('::-p-xpath(//*[@data-nav-group="protect"]/button)')
+  await sleep(300)
+  assert(!(await page.$('[data-nav=backup]')), 'folded: backup hidden')
+  await click('::-p-xpath(//*[@data-nav-group="protect"]/button)')
+  await page.waitForSelector('[data-nav=backup]')
+  const h = await (await page.$('[data-side-handle]')).boundingBox()
+  await page.mouse.move(h.x + h.width / 2, h.y + 200)
+  await page.mouse.down()
+  for (const x of [200, 150, 100, 70]) await page.mouse.move(x, h.y + 220)
+  await page.mouse.up()
+  await page.waitForSelector('[data-sidebar=rail]', { timeout: 5000 })
+  await page.screenshot({ path: OUT + 'sidebar-rail.png' })
+  await page.keyboard.down('Meta'); await page.keyboard.press('b'); await page.keyboard.up('Meta')
+  await page.waitForSelector('[data-sidebar=full]', { timeout: 5000 })
+  await sleep(500) // the width animates
+  const h2 = await (await page.$('[data-side-handle]')).boundingBox()
+  await page.mouse.move(h2.x + h2.width / 2, h2.y + 200); await page.mouse.down()
+  for (const x of [280, 320]) await page.mouse.move(x, h2.y + 210)
+  await page.mouse.up()
+  const wide = await page.$eval('[data-side-frame]', (e) => e.getBoundingClientRect().width)
+  assert(wide > 290, 'dragged wider: ' + wide)
+  await page.$eval('[data-side-handle]', (e) => e.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+  await sleep(800)
+  const back = await page.$eval('[data-side-frame]', (e) => e.getBoundingClientRect().width)
+  assert(Math.abs(back - 244) < 3, 'double-click resets: ' + back)
+})
+
+await spec('net-shares', async () => {
+  // a folder as a LAN drive (SMB) and over WebDAV, for real on the machine; then all gone again
+  const on = (cmd) => sh('ssh', [HOST, cmd])
+  const D = '/srv/e2e-share'
+  on(`rm -rf ${D}; mkdir -p ${D} && echo hello > ${D}/hi.txt`)
+  try {
+    let c = await change('smb.user.set', { name: 'e2emac', password: 'e2e-smb-pass-1', enabled: true })
+    assert(c.status === 'done', 'account: ' + c.status)
+    c = await change('smb.share.set', { name: 'e2e', path: D, write: true, users: ['e2emac'], recycle: true, time_machine: true })
+    assert(c.status === 'done', 'share: ' + c.status + ' ' + JSON.stringify(c.error ?? ''))
+    const conf = on('testparm -s 2>/dev/null')
+    assert(conf.includes('[e2e]') && conf.includes('valid users = smb-e2emac') && /fruit:time machine = yes/i.test(conf), 'samba config')
+    assert(on('ss -ltn | grep -c ":445 " || true') !== '0', 'samba listens')
+    const fw = on('firewall-cmd --list-rich-rules 2>/dev/null || true')
+    assert(!fw || (fw.includes('192.168.0.0/16') && fw.includes('service name="samba"')), 'LAN-only firewall: ' + fw)
+    assert(on('getfacl -p ' + D).includes('user:smb-e2emac:rwx'), 'the account reaches the folder')
+    // the connect dialog shows it
+    await page.goto(`${BASE}/local/files${D}`)
+    await click('[data-connect]')
+    await waitText('已作为网络硬盘「e2e」共享', 15000)
+    await page.screenshot({ path: OUT + 'connect-smb.png' })
+    await page.keyboard.press('Escape')
+    // WebDAV: password required, then the folder is there
+    c = await change('webdav.set', { name: 'e2edav', path: D, write: false, user: 'e2e', password: 'e2e-dav-pass-1' })
+    assert(c.status === 'done', 'webdav: ' + c.status + ' ' + JSON.stringify(c.error ?? ''))
+    const port = c.result.port
+    assert(on(`curl -s -o /dev/null -w '%{http_code}' -X PROPFIND http://127.0.0.1:${port}/`) === '401', 'needs the password')
+    const ok = on(`curl -s -u e2e:e2e-dav-pass-1 -X PROPFIND -H 'Depth: 1' http://127.0.0.1:${port}/`)
+    assert(ok.includes('hi.txt'), 'lists the folder')
+    assert(on(`curl -s -o /dev/null -w '%{http_code}' -u e2e:e2e-dav-pass-1 -X PUT --data x http://127.0.0.1:${port}/new.txt`) === '403', 'read only')
+    assert(on('systemctl show berth-webdav-e2edav -p User --value') === 'dav-e2edav', 'its own user')
+  } finally {
+    await change('webdav.delete', { name: 'e2edav' }).catch(() => {})
+    await change('smb.share.delete', { name: 'e2e' }).catch(() => {})
+    await change('smb.user.delete', { name: 'e2emac' }).catch(() => {})
+    on(`rm -rf ${D}`)
+  }
+  assert(on('systemctl is-active smb; true') !== 'active', 'no shares: Samba stops')
+  assert(!on('cat /etc/samba/smb.conf').includes('Managed by Berth'), 'the system smb.conf is back')
+  assert(on('id smb-e2emac 2>&1; id dav-e2edav 2>&1; true').split('no such user').length === 3, 'accounts removed')
+  assert(!on('firewall-cmd --list-rich-rules 2>/dev/null || true').includes('samba'), 'firewall closed again')
+})
+
+await spec('share-links', async () => {
+  // direct links that resume, a torrent, an upload link, the statistics
+  const on = (cmd) => sh('ssh', [HOST, cmd])
+  const D = '/srv/e2e-links'
+  on(`rm -rf ${D}; mkdir -p ${D}/in && head -c 300000 /dev/urandom > ${D}/big.bin && chmod -R a+rwX ${D}`)
+  try {
+    let c = await change('file.share', { path: D + '/big.bin', hours: 24, mode: 'direct', notify: false })
+    assert(c.status === 'done', 'share: ' + c.status)
+    const id = c.result.id
+    const u = `https://127.0.0.1:7092/s/${id}/big.bin`
+    const part = on(`curl -sk -o /dev/null -w '%{http_code} %{size_download}' -H 'Range: bytes=100-199' ${u}`)
+    assert(part === '206 100', 'a range: ' + part)
+    const whole = on(`curl -sk ${u} | sha256sum | cut -c1-16; sha256sum ${D}/big.bin | cut -c1-16`).split('\n')
+    assert(whole[0] === whole[1], 'the whole file')
+    const tor = on(`curl -sk https://127.0.0.1:7092/t/${id} | head -c 1`)
+    assert(tor === 'd', 'a torrent')
+    // an upload link into a folder
+    c = await change('file.share', { path: D + '/in', hours: 24, kind: 'inbox', max_mb: 10 })
+    assert(c.status === 'done', 'inbox: ' + c.status)
+    on(`echo hi > /tmp/e2e-up.txt; curl -sk -F files=@/tmp/e2e-up.txt https://127.0.0.1:7092/s/${c.result.id} >/dev/null`)
+    assert(on(`ls ${D}/in`).includes('_e2e-up.txt'), 'uploaded with a time prefix')
+    await sleep(1500) // records are written in the background
+    const st = (await api('/api/v1/hosts/local/share-stats')).body
+    const hits = st.per_link[id] ?? []
+    assert(hits.some((h) => h.status === 'done' && h.client === 'curl') && hits.some((h) => h.status === 'part'), 'recorded: ' + JSON.stringify(hits.map((h) => h.status)))
+    assert(st.links.some((l) => l.kind === 'inbox' && l.hits >= 1), 'upload recorded')
+    await page.goto(`${BASE}/local/shares`)
+    await page.waitForSelector('[data-share-link]', { timeout: 15000 })
+    await page.screenshot({ path: OUT + 'shares-stats.png', fullPage: true })
+    // revoked: gone, but kept in the statistics
+    await change('file.unshare', { id })
+    assert(on(`curl -sk -o /dev/null -w '%{http_code}' ${u}`) === '404', 'revoked')
+    assert((await api('/api/v1/hosts/local/share-stats')).body.links.find((l) => l.id === id)?.state === 'revoked', 'listed as revoked')
+  } finally {
+    on(`rm -rf ${D} /tmp/e2e-up.txt`)
+  }
+})
+
+await spec('downloader', async () => {
+  const on = (cmd) => sh('ssh', [HOST, cmd])
+  const D = '/srv/e2e-dl'
+  on(`rm -rf ${D} /tmp/e2e-web; mkdir -p ${D} /tmp/e2e-web && head -c 200000 /dev/urandom > /tmp/e2e-web/a.bin && cp /tmp/e2e-web/a.bin /tmp/e2e-web/b.bin`)
+  on(`cd /tmp/e2e-web && (nohup python3 -m http.server 18950 --bind 127.0.0.1 >/dev/null 2>&1 &) ; sleep 1`)
+  try {
+    let c = await change('download.setup', {})
+    assert(c.status === 'done', 'setup: ' + c.status + ' ' + JSON.stringify(c.error ?? ''))
+    assert(on('systemctl show berth-downloader -p User --value') === 'berth-dl', 'its own user')
+    const thunder = 'thunder://' + Buffer.from('AAhttp://127.0.0.1:18950/b.binZZ').toString('base64')
+    c = await change('download.add', { urls: ['http://127.0.0.1:18950/a.bin', thunder], dir: D, owner: 'nobody', mode: '750', scan: false })
+    assert(c.status === 'done', 'add: ' + c.status + ' ' + JSON.stringify(c.error ?? ''))
+    for (let i = 0; i < 40 && on(`stat -c %U ${D}/a.bin ${D}/b.bin 2>/dev/null | sort -u`) !== 'nobody'; i++) await sleep(1000)
+    assert(on(`cmp /tmp/e2e-web/a.bin ${D}/a.bin && cmp /tmp/e2e-web/b.bin ${D}/b.bin && echo same`) === 'same', 'both downloaded (one through a Thunder link)')
+    assert(on(`stat -c '%U %a' ${D}/a.bin`) === 'nobody 750', 'owner and permissions applied when finished')
+    const list = (await api('/api/v1/downloads')).body
+    assert(list.ready && list.tasks.filter((x) => x.status === 'complete').length >= 2, 'listed as finished')
+    await page.goto(`${BASE}/local/downloads`)
+    await page.waitForSelector('[data-download]', { timeout: 15000 })
+    await page.screenshot({ path: OUT + 'downloads.png' })
+    await change('download.control', { action: 'clear' })
+  } finally {
+    on(`pkill -f '[h]ttp.server 18950' ; rm -rf ${D} /tmp/e2e-web; true`)
+  }
+})
+
+await spec('jellyfin', async () => {
+  // the second store app: a self-contained .NET program, a media folder granted read-only,
+  // the port in its own config file
+  const on = (cmd) => sh('ssh', [HOST, cmd])
+  const health = (port) => on(`curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:${port}/health || true`)
+  on('rm -rf /srv/e2e-media && mkdir -p /srv/e2e-media/films && echo x > /srv/e2e-media/films/readme.txt')
+  try {
+    let c = await change('napp.install', { id: 'jellyfin', port: 18096, grants: [{ key: 'media', path: '/srv/e2e-media', write: false }] })
+    assert(c.status === 'done', 'install: ' + c.status + ' ' + JSON.stringify(c.error ?? ''))
+    for (let i = 0; i < 90 && health(18096) !== '200'; i++) await sleep(1000) // the first start sets up its database
+    assert(health(18096) === '200', 'answers: ' + health(18096))
+    assert(on('grep -o "<InternalHttpPort>[0-9]*" /srv/apps/jellyfin/config/network.xml') === '<InternalHttpPort>18096', 'port in its config')
+    assert(on('getfacl -p /srv/e2e-media').includes('user:app-jellyfin:r-x'), 'media folder granted read-only')
+    assert(on("ss -ltnp | grep 18096 | grep -c '127.0.0.1' || true") !== '0', 'listens on 127.0.0.1 only')
+    c = await change('napp.set', { id: 'jellyfin', port: 18097 })
+    assert(c.status === 'done', 'port change: ' + c.status)
+    for (let i = 0; i < 60 && health(18097) !== '200'; i++) await sleep(1000)
+    assert(health(18097) === '200' && on('grep -c "<InternalHttpPort>18097" /srv/apps/jellyfin/config/network.xml') === '1', 'moved to the new port')
+    await page.goto(`${BASE}/local/store/app/jellyfin`)
+    await page.waitForSelector('[data-app-detail=jellyfin]', { timeout: 15000 })
+    await page.screenshot({ path: OUT + 'store-jellyfin.png', fullPage: true })
+  } finally {
+    await change('napp.remove', { id: 'jellyfin', keep_data: false }).catch(() => {})
+    on('rm -rf /srv/e2e-media')
+  }
+  assert(on('test -e /srv/apps/jellyfin || echo gone') === 'gone', 'removed')
+})
+
+await spec('home', async () => {
+  // the home page as widgets: edit (remove, resize, add), star a folder, add a link; kept on the server
+  const putHome = async (layout) => api('/api/v1/me/home', { method: 'PUT', headers: { 'X-CSRF-Token': await csrf(), 'Content-Type': 'application/json' }, body: JSON.stringify({ layout }) })
+  await putHome(null)
+  await page.goto(`${BASE}/local/overview`)
+  await page.waitForSelector('[data-widget=load]', { timeout: 15000 })
+  for (const w of ['todo', 'shortcuts', 'site_report', 'traffic', 'health']) assert(await page.$(`[data-widget=${w}]`), 'default has ' + w)
+  assert(!(await page.$('[data-widget=sites]')), 'no wall of site cards by default')
+  const bar = await page.$eval('[data-status-bar]', (e) => e.getBoundingClientRect().height)
+  assert(bar >= 38, 'status bar is taller: ' + bar)
+  await sleep(1500)
+  await page.screenshot({ path: OUT + 'home-default.png', fullPage: true })
+  await click('[data-home-edit]')
+  await page.waitForSelector('[data-widget-bar]')
+  await click('[data-widget=server] [data-widget-remove]')
+  await click('[data-widget=load] [data-size=s]')
+  await click('[data-add-widget]')
+  await click('[data-gallery=summary]')
+  await page.waitForSelector('[data-widget=summary] a', { timeout: 15000 })
+  await page.screenshot({ path: OUT + 'home-edit.png', fullPage: true })
+  await click('[data-home-done]')
+  await sleep(1200) // saved a moment after the change
+  const saved = (await api('/api/v1/me/home')).body.layout
+  assert(saved && !saved.widgets.some((w) => w.type === 'server') && saved.widgets.some((w) => w.type === 'summary'), 'saved on the server')
+  assert(saved.widgets.find((w) => w.type === 'load').size === 's', 'resized')
+  // star a folder from the files page; it shows up among the shortcuts
+  await page.goto(`${BASE}/local/files/etc`)
+  await page.waitForSelector('[data-files-nav]', { timeout: 15000 })
+  await click('[data-star=off]')
+  await page.waitForSelector('[data-star=on]')
+  await sleep(800)
+  await page.goto(`${BASE}/local/overview`)
+  await page.waitForSelector('[data-shortcut="files/etc"]', { timeout: 15000 })
+  await click('[data-add-link]')
+  await (await page.waitForSelector('[data-link-url]', { visible: true })).type('https://example.com')
+  await (await page.waitForSelector('[data-link-title]')).type('Example')
+  await click('[data-add-link-save]')
+  await waitText('Example')
+  await sleep(1200)
+  await page.reload()
+  await page.waitForSelector('[data-shortcut="files/etc"]', { timeout: 15000 })
+  await waitText('Example')
+  assert(!(await page.$('[data-widget=server]')), 'still removed after reload')
+  await page.screenshot({ path: OUT + 'home-shortcuts.png', fullPage: true })
+  await putHome(null)
+})
+
+await spec('tour', async () => {
+  // the guided tour: the main places, then one real change together, then the audit log
+  const on = (cmd) => sh('ssh', [HOST, cmd])
+  try {
+    await page.evaluate(() => localStorage.setItem('berth.tour', '1'))
+    await page.goto(`${BASE}/local/overview`)
+    for (let i = 0; i < 6; i++) { await click('[data-testid=tour-next]', 10000); await sleep(200) }
+    await page.waitForSelector('[data-tour=try]', { timeout: 10000 })
+    await page.screenshot({ path: OUT + 'tour-try.png' })
+    await click('[data-new-folder]', 10000)
+    await fill('名称', 'e2e-tour-dir')
+    await page.keyboard.press('Enter')
+    await click('[data-testid=confirm]:not([disabled])', 15000)
+    await page.waitForSelector('[data-tour=audit]', { timeout: 20000 })
+    assert(on('test -d /srv/e2e-tour-dir && echo y') === 'y', 'the folder was made')
+    await page.screenshot({ path: OUT + 'tour-audit.png' })
+    await click('[data-testid=tour-next]')
+    assert(!(await page.$('[data-tour]')), 'the tour ends')
+  } finally {
+    on('rm -rf /srv/e2e-tour-dir')
+  }
+})
+
 await spec('panel-tunnel', async () => {
   // Settings → 访问: the Cloudflare choice works in place (no account yet: connect one here)
   await page.goto(`${BASE}/local/settings`)
@@ -742,14 +1152,16 @@ await spec('panel-tunnel', async () => {
   await page.keyboard.press('Escape')
   // turning the security entry off asks again, with what it means
   const entryBox = '::-p-xpath(//input[@placeholder="留空表示不启用"])'
-  await page.click(entryBox, { clickCount: 3 })
-  await page.type(entryBox, '/e2e-door')
+  await page.$eval(entryBox, (e) => { e.scrollIntoView({ block: 'center' }); e.focus(); e.select() })
+  await page.keyboard.type('/e2e-door')
   await click(btn('保存设置'))
   await click('[data-testid=confirm]:not([disabled])', 15000)
   await page.waitForFunction(() => document.body.innerText.includes('没有修改'), { timeout: 20000 })
-  await page.click(entryBox)
-  await page.$eval(entryBox, (e) => e.setSelectionRange(e.value.length, e.value.length))
-  for (let i = 0; i < 12; i++) await page.keyboard.press('Backspace')
+  const saved = (await api('/api/v1/settings')).body.values['access.entry']
+  assert(saved === '/e2e-door', 'the entry was saved: ' + JSON.stringify(saved))
+  await sleep(2500) // the page reloads its values once more after a save
+  await page.$eval(entryBox, (e) => { e.scrollIntoView({ block: 'center' }); e.focus(); e.select() }) // above the sticky save bar
+  await page.keyboard.press('Backspace')
   await click(btn('保存设置'))
   await waitText('不用安全入口？')
   await page.screenshot({ path: OUT + 'no-entry-confirm.png' })
@@ -1160,7 +1572,7 @@ await spec('server-desktop', async () => {
 await spec('store-lan', async () => {
   const name = 'e2e-lan'
   sh('ssh', [HOST, `cd /srv/berth/stacks/${name} 2>/dev/null && docker compose -p ${name} down -v >/dev/null 2>&1; rm -rf /srv/berth/stacks/${name} /srv/berth/apps/${name}`])
-  await page.goto(`${BASE}/local/store`)
+  await page.goto(`${BASE}/local/containers/templates`)
   await fill('搜索应用', 'IT')
   await click(text('IT 工具箱'))
   await fill('实例名', name)
@@ -1195,7 +1607,7 @@ await spec('rustdesk-guide', async () => {
   assert(inst.status === 'done', 'install: ' + inst.status + ' ' + (inst.log ?? '').slice(-300))
   // the relay answers on its ports
   assert(Number(sh('ssh', [HOST, 'ss -Hltn | grep -cE ":2111[567] " ; true']).trim()) >= 3, 'relay ports not listening')
-  await page.goto(`${BASE}/local/store/installed`)
+  await page.goto(`${BASE}/local/containers/templates/installed`)
   await click(btn('使用说明'))
   await waitText('在 RustDesk 客户端里填')
   await waitText('ID 服务器')
@@ -2060,7 +2472,6 @@ await spec('site-ui', async () => {
     assert(s && s.domains[0] === D && s.domains[1] === W && s.options.note === 'E2E 官网', 'saved: ' + JSON.stringify(s))
     await page.screenshot({ path: OUT + 'sites-note.png' })
     // projects and domains have their own pages; the old addresses lead there
-    await waitText('Cloudflare')
     await page.goto(`${BASE}/local/sites/projects`)
     await page.waitForFunction(() => location.pathname === '/local/projects', { timeout: 10000 })
     await waitText('全部项目', 10000)
@@ -2296,6 +2707,8 @@ await spec('sftp', async () => {
     assert(JSON.stringify(badC).includes('sftp_dir_denied') || badC?.status === 'failed', '/etc refused: ' + JSON.stringify(badC).slice(0, 200))
     // the UI lists it
     await page.goto(`${BASE}/local/files${DIR}`)
+    await click('[data-connect]') // 2.0: SFTP lives in the folder's 连接 panel
+    await click('[data-conn-tab=sftp]')
     await click(btn('SFTP 账号'))
     await waitText(`${U}@`)
     const d = await waitC(await change('sftp.delete', { name: U }))
@@ -3761,6 +4174,7 @@ await spec('workbench', async () => {
 await spec('r7-nav', async () => {
   // the sidebar in 1Panel/宝塔 order, with the old addresses leading to the new places
   await page.goto(`${BASE}/local/overview`)
+  if (!(await page.$('[data-nav=domains]'))) await click('::-p-xpath(//*[@data-nav-group="net"]/button)') // 网络 is folded at first
   for (const x of ['网络', '域名', 'Cloudflare', '计划任务', '插件', '备份与还原']) await waitText(x)
   await page.goto(`${BASE}/local/system?tab=jobs`)
   await page.waitForFunction(() => location.pathname === '/local/cron', { timeout: 10000 })
@@ -3916,6 +4330,20 @@ await spec('plugins', async () => {
     const frame = await (await page.waitForSelector('iframe', { timeout: 15000 })).contentFrame()
     await frame.waitForFunction(() => document.body.innerText.includes('iperf3 server'), { timeout: 15000 })
     await page.screenshot({ path: OUT + 'plugin-page.png' })
+    // sleeps when nobody uses it, wakes for its page
+    const rc = await change('plugin.run', { id: 'iperf3', mode: 'sleep', idle_minutes: 1 })
+    assert(rc.status === 'done', 'run mode: ' + rc.status)
+    await page.goto(`${BASE}/local/overview`) // nobody on its page now
+    for (let i = 0; i < 40 && onHost('systemctl is-active berth-plugin-iperf3; true') === 'active'; i++) await sleep(5000)
+    assert(onHost('systemctl is-active berth-plugin-iperf3; true') !== 'active', 'asleep after a idle minute')
+    assert((await api('/api/v1/plugins')).body.items.find((x) => x.id === 'iperf3')?.asleep, 'listed as asleep')
+    await page.goto(`${BASE}/local/ext/iperf3`)
+    const woken = await (await page.waitForSelector('iframe', { timeout: 15000 })).contentFrame()
+    await woken.waitForFunction(() => document.body.innerText.includes('iperf3 server'), { timeout: 30000 })
+    assert(onHost('systemctl is-active berth-plugin-iperf3; true') === 'active', 'woken by its page')
+    await change('plugin.run', { id: 'iperf3', mode: 'always' })
+    await page.goto(`${BASE}/local/plugins`)
+    await closeDrawers()
     const list = (await api('/api/v1/plugins')).body.items
     const p = list.find((x) => x.id === 'iperf3')
     assert(p && p.kind === 'native' && p.running && p.fingerprint, 'listed: ' + JSON.stringify(p))
@@ -3942,7 +4370,7 @@ await spec('plugins', async () => {
     // leave the machine as it was: the iperf3 package the plugin asked for, and the shared plugin folders
     onHost(`${hadIperf ? 'true' : 'dnf -y -q remove iperf3 >/dev/null 2>&1'}; rm -f /var/lib/berth-plugins/berth-ca.crt; rmdir /var/lib/berth-plugins /etc/berth-plugins 2>/dev/null; semanage fcontext -d '/var/lib/berth-plugins/[^/]+/app(/.*)?' 2>/dev/null; true`)
   }
-  const left = onHost('ls /etc/systemd/system | grep -c berth-plugin; id berth-p-iperf3 >/dev/null 2>&1 && echo user-left; true')
+  const left = onHost('ls /etc/systemd/system | grep -cE "berth-plugin-(iperf3|whoami-root)"; id berth-p-iperf3 >/dev/null 2>&1 && echo user-left; true')
   assert(left.startsWith('0') && !left.includes('user-left'), 'removed cleanly: ' + left)
 })
 
@@ -4088,5 +4516,6 @@ if (madeSmoke) try { sh('ssh', [HOST, `cd /srv/e2e-smoke 2>/dev/null && docker c
 try { sh('ssh', [HOST, 'systemctl stop berth-panel-e2e; systemctl restart berth-panel; rm -rf /var/lib/berth-e2e /etc/berth-e2e /var/lib/berth-e2e.before-restore-* /etc/berth-e2e.before-restore-* /usr/local/bin/berth-panel-e2e']) } catch { /* best effort */ }
 writeFileSync(OUT + 'results.json', JSON.stringify(results, null, 2))
 const failed = results.filter((r) => r[1] !== 'ok')
+guardMainPanel()
 console.log(`\n${results.length - failed.length}/${results.length} passed; screenshots in test/e2e/out/`)
 process.exit(failed.length ? 1 : 0)

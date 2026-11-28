@@ -233,6 +233,9 @@ type pluginView struct {
 	Fingerprint string            `json:"fingerprint,omitempty"`
 	Settings    map[string]string `json:"settings,omitempty"` // secrets left out
 	HasPage     bool              `json:"has_page"`
+	RunMode     string            `json:"run_mode,omitempty"` // sleep | always | off
+	IdleMinutes int               `json:"idle_minutes,omitempty"`
+	Asleep      bool              `json:"asleep,omitempty"`
 }
 
 func (a *App) pluginRow(id string) (kind, signer, pkg string, m *plugin.Manifest, settings map[string]string) {
@@ -278,6 +281,10 @@ func (a *App) plugins(ctx context.Context) []pluginView {
 			natives = append(natives, e.ID)
 		} else {
 			v.Running = running["ext-"+e.ID]
+		}
+		if kind == "native" || kind == "container" {
+			v.RunMode, v.IdleMinutes = a.pluginRun(e.ID)
+			v.Asleep = pluginAsleep(e.ID)
 		}
 		out = append(out, v)
 	}

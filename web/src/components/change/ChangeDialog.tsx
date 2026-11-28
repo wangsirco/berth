@@ -31,7 +31,9 @@ export const useChange = () => useContext(Ctx).run
 let openTasks: (changeId: string) => void = () => {}
 export const setOpenTasks = (fn: (id: string) => void) => { openTasks = fn }
 
-export function ChangeProvider({ host: defaultHost = 'local', children }: { host?: string; children: ReactNode }) {
+// auto: the installer — choosing there is the consent, so no preview dialog (the change is still
+// planned, audited and shown in a toast)
+export function ChangeProvider({ host: defaultHost = 'local', auto = false, children }: { host?: string; auto?: boolean; children: ReactNode }) {
   const t = useT()
   const pick = usePick()
   const [st, setSt] = useState<State | null>(null)
@@ -96,20 +98,20 @@ export function ChangeProvider({ host: defaultHost = 'local', children }: { host
   }
 
   const run = useCallback((kind: string, params: unknown, opts: RunOpts = {}) => {
-    const s: State = { kind, params, opts, busy: true, seq: ++seq.current, show: !quickMode() }
+    const s: State = { kind, params, opts, busy: true, seq: ++seq.current, show: !quickMode() && !auto }
     setTyped('')
     setSt(s)
     // the dialog shows only if the change needs a look (in quick mode)
-    const late = setTimeout(() => setSt((cur) => (cur && cur.seq === s.seq ? { ...cur, show: true } : cur)), 600)
+    const late = auto ? undefined : setTimeout(() => setSt((cur) => (cur && cur.seq === s.seq ? { ...cur, show: true } : cur)), 600)
     post<Change>(url(s, true), params)
       .then((plan) => {
         clearTimeout(late)
-        if (quickOK(plan, opts)) void apply({ ...s, plan }, true)
+        if (auto || quickOK(plan, opts)) void apply({ ...s, plan }, true)
         else setSt((cur) => (cur && cur.seq === s.seq ? { ...cur, plan, busy: false, show: true } : cur))
       })
       .catch((e: ApiError) => { clearTimeout(late); setSt((cur) => (cur && cur.seq === s.seq ? { ...cur, error: e.message, busy: false, show: true } : cur)) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaultHost])
+  }, [defaultHost, auto])
 
   const confirm = async () => {
     if (st) await apply(st, false)

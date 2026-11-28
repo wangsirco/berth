@@ -34,7 +34,7 @@ const WharfHome = lazy(() => import('./pages/wharf/WharfPage'))
 const Pipelines = lazy(() => import('./pages/pipeline/PipelinePage'))
 const Hosts = lazy(() => import('./pages/hosts/HostsPage'))
 const Links = lazy(() => import('./pages/links/LinksPage'))
-const Store = lazy(() => import('./pages/store/StorePage'))
+const Store = lazy(() => import('./pages/store/NativeStore'))
 const Databases = lazy(() => import('./pages/db/DatabasesPage'))
 const Backup = lazy(() => import('./pages/backup/BackupPage'))
 const Monitor = lazy(() => import('./pages/monitor/MonitorPage'))
@@ -43,6 +43,9 @@ const Vms = lazy(() => import('./pages/vms/VmsPage'))
 const Dev = lazy(() => import('./pages/dev/DevPage'))
 const Remote = lazy(() => import('./pages/remote/RemotePage'))
 const System = lazy(() => import('./pages/system/SystemPage'))
+const Resources = lazy(() => import('./pages/resources/ResourcesPage'))
+const Shares = lazy(() => import('./pages/files/SharesPage'))
+const Downloads = lazy(() => import('./pages/files/Downloads'))
 const RemoteViewer = lazy(() => import('./pages/remote/ViewerPage'))
 const VmScreen = lazy(() => import('./pages/vms/ScreenPage'))
 const PveScreen = lazy(() => import('./pages/vms/PveScreenPage'))
@@ -96,6 +99,9 @@ export default function App() {
           <Route path="dev" element={<Dev />} />
           <Route path="remote" element={<Remote />} />
           <Route path="system" element={<System />} />
+          <Route path="resources" element={<Resources />} />
+          <Route path="shares" element={<Shares />} />
+          <Route path="downloads" element={<Downloads />} />
           <Route path="pipeline/*" element={<Pipelines />} />
           <Route path="hosts" element={<Hosts />} />
           <Route path="links" element={<Links />} />

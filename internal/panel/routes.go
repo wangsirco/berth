@@ -20,6 +20,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/logout", a.authed("", a.handleLogout))
 	mux.HandleFunc("GET /api/v1/me", a.authed("", a.handleMe))
 	mux.HandleFunc("GET /api/v1/setup/status", a.handleSetupStatus)
+	mux.HandleFunc("GET /api/v1/setup/info", a.handleSetupInfo)
 	mux.HandleFunc("POST /api/v1/setup", a.handleSetup)
 	// users
 	mux.HandleFunc("GET /api/v1/users", a.superOnly(a.handleUsers))
@@ -111,7 +112,7 @@ func (a *App) entryGate(h http.Handler) http.Handler {
 		// Tokens, signed-in sessions and the CA download do not need the entry cookie.
 		// invitation, file-share, desktop-share and proxy-subscription links check their own codes
 		// …and Wharf's pairing callback, which checks the one-time code this panel handed out
-		if strings.HasPrefix(r.URL.Path, "/invite/") || strings.HasPrefix(r.URL.Path, "/s/") || strings.HasPrefix(r.URL.Path, "/v/") || strings.HasPrefix(r.URL.Path, "/sub/") || r.URL.Path == "/wharf/paired" || strings.HasPrefix(r.URL.Path, "/hop/") || r.URL.Path == "/sso/wharf" {
+		if strings.HasPrefix(r.URL.Path, "/invite/") || strings.HasPrefix(r.URL.Path, "/s/") || strings.HasPrefix(r.URL.Path, "/t/") || strings.HasPrefix(r.URL.Path, "/v/") || strings.HasPrefix(r.URL.Path, "/sub/") || r.URL.Path == "/wharf/paired" || strings.HasPrefix(r.URL.Path, "/hop/") || r.URL.Path == "/sso/wharf" {
 			h.ServeHTTP(w, r)
 			return
 		}

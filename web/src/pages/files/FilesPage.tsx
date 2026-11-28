@@ -1,14 +1,14 @@
 import { folderLabel } from './labels'
-import { ChevronRight, Download, File, FileArchive, Folder, FolderPlus, FilePlus, Link2, MoreHorizontal, Search, Star, Trash2, Upload as UploadIcon } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUp, ChevronRight, Download, Pencil, RotateCw, File, FileArchive, Folder, FolderPlus, FilePlus, CloudDownload, Link2, MoreHorizontal, Network, Search, Star, Trash2, Upload as UploadIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useChange } from '@/components/change/ChangeDialog'
-import { CodeEditor, languageOf } from '@/components/code/CodeEditor'
+import { CodeEditor, languageOf, type EditorApi } from '@/components/code/CodeEditor'
 import { hostPath, useHost } from '@/components/shell/host'
 import { Box, Empty, Notice, Pill } from '@/components/ui/Box'
 import { Button } from '@/components/ui/Button'
 import { Dialog, Drawer } from '@/components/ui/Dialog'
-import { Field, Input, Switch } from '@/components/ui/Field'
+import { Input, Switch } from '@/components/ui/Field'
 import { Menu } from '@/components/ui/Menu'
 import { cx } from '@/components/ui/cx'
 import { ApiError, get } from '@/lib/api'
@@ -16,7 +16,10 @@ import { can, useAuth } from '@/lib/auth'
 import { bytes, datetime } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import { AvScanButton } from './AvScan'
-import { SftpButton } from './Sftp'
+import { ConnectDialog } from './ConnectDialog'
+import { DownloadDialog } from './Downloads'
+import { PermDialog } from './PermDialog'
+import { useAppFolders } from './appfolders'
 import { SyncButton } from './Sync'
 import { ShareDialog } from './ShareDialog'
 import { runQueue, uploadFile } from './Upload'
@@ -47,6 +50,9 @@ export default function FilesPage() {
   const [edit, setEdit] = useState<Entry | null>(null)
   const [perm, setPerm] = useState<Entry | null>(null)
   const [share, setShare] = useState<string | null>(null)
+  const [inbox, setInbox] = useState(false)
+  const [connect, setConnect] = useState(false)
+  const [dl, setDl] = useState(false)
   const [prompt, setPrompt] = useState<{ kind: 'file' | 'dir' | 'rename' | 'archive' | 'extract'; entry?: Entry } | null>(null)
   const [uploads, setUploads] = useState<Record<string, number>>({})
   const [search, setSearch] = useState<{ q: string; content: boolean; results?: string[] } | null>(null)
@@ -54,6 +60,8 @@ export default function FilesPage() {
   const fileInput = useRef<HTMLInputElement>(null)
   const dirInput = useRef<HTMLInputElement>(null)
   const go = (p: string) => { setSel(new Set()); nav(hostPath(host, 'files' + p)) }
+  const appFolder = useAppFolders(host, can(user, 'store.install'))
+  const lab = (p: string) => appFolder(p) ?? folderLabel(p)
 
   useEffect(() => { get<{ roots: string[] }>(`/api/v1/hosts/${host}/files/roots`).then((r) => setRoots(r.roots)).catch(() => {}) }, [host])
   useEffect(() => {
@@ -70,6 +78,16 @@ export default function FilesPage() {
   useEffect(() => { void load() }, [path, hidden, host]) // eslint-disable-line react-hooks/exhaustive-deps
   const sorted = useMemo(() => [...entries].sort((a, b) => (a.dir !== b.dir ? (a.dir ? -1 : 1) : sort === 'size' ? b.size - a.size : sort === 'mtime' ? b.mtime - a.mtime : a.name.localeCompare(b.name))), [entries, sort])
   const crumbs = path.split('/').filter(Boolean)
+  // back and forward like a file explorer (its own history: other pages are not in it)
+  const [hist, setHist] = useState<{ list: string[]; i: number }>({ list: [path], i: 0 })
+  const stepping = useRef(false)
+  useEffect(() => {
+    if (stepping.current) { stepping.current = false; return }
+    setHist((h) => (h.list[h.i] === path ? h : { list: [...h.list.slice(0, h.i + 1), path], i: h.i + 1 }))
+  }, [path])
+  const step = (d: number) => { const i = hist.i + d; if (i < 0 || i >= hist.list.length) return; stepping.current = true; setHist({ ...hist, i }); go(hist.list[i]) }
+  const [typing, setTyping] = useState<string | null>(null) // the path bar being edited
+  const jump = (p: string) => { setTyping(null); const c = '/' + p.trim().replace(/^\/+|\/+$/g, ''); if (c !== path) go(c) }
   const done = () => { setSel(new Set()); void load() }
   const selected = sorted.filter((e) => sel.has(e.path))
 
@@ -111,12 +129,21 @@ export default function FilesPage() {
       onDrop={(e) => { e.preventDefault(); setDragging(false); if (write) void upload(e.dataTransfer.files) }}>
       {err && <Notice tone="bad">{err}</Notice>}
       {dragging && <Notice>{t('files.drop_here', { dir: path })}</Notice>}
-      {(() => { const l = folderLabel(path); return l && (
+      {(() => { const l = lab(path); return l && (
         <div className={cx('rounded-[var(--radius-box)] border px-3.5 py-2 text-[12.5px]', l.danger ? 'border-warn/50 bg-warn/10' : 'border-line bg-soft')}>
           <b className="font-semibold">{t('flabel.' + l.key, { name: l.arg ?? '' })}</b>：{t('flabel.' + l.key + '_d', { name: l.arg ?? '' })}{l.danger ? ' ' + t('flabel.danger_d') : ''}
         </div>) })()}
       <div className="flex flex-wrap items-center gap-2">
-        <nav className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 text-[13.5px]" aria-label={t('files.path')}>
+        <div className="flex items-center gap-0.5" data-files-nav>
+          <Button size="sm" variant="ghost" disabled={hist.i === 0} onClick={() => step(-1)} aria-label={t('files.back')} title={t('files.back')}><ArrowLeft className="size-4" /></Button>
+          <Button size="sm" variant="ghost" disabled={hist.i >= hist.list.length - 1} onClick={() => step(1)} aria-label={t('files.forward')} title={t('files.forward')}><ArrowRight className="size-4" /></Button>
+          <Button size="sm" variant="ghost" disabled={path === '/'} onClick={() => go(parent(path))} aria-label={t('files.up')} title={t('files.up')}><ArrowUp className="size-4" /></Button>
+          <Button size="sm" variant="ghost" onClick={() => void load()} aria-label={t('files.refresh')} title={t('files.refresh')}><RotateCw className="size-4" /></Button>
+        </div>
+        {typing !== null ? <form className="min-w-0 flex-1" onSubmit={(e) => { e.preventDefault(); jump(typing) }}>
+          <Input autoFocus className="num h-8" value={typing} onChange={(e) => setTyping(e.target.value)} onBlur={() => setTyping(null)} onKeyDown={(e) => { if (e.key === 'Escape') setTyping(null) }} aria-label={t('files.path')} data-path-input />
+        </form> :
+        <nav className="flex min-w-0 flex-1 cursor-text flex-wrap items-center gap-0.5 rounded-[var(--radius-box)] border border-transparent px-1 text-[13.5px] hover:border-line" aria-label={t('files.path')} onClick={(e) => { if (e.target === e.currentTarget) setTyping(path) }} title={t('files.path_edit')} data-path-bar>
           <button className="rounded px-1 hover:bg-soft" onClick={() => go('/')}>/</button>
           {crumbs.map((c, i) => (
             <span key={i} className="inline-flex items-center">
@@ -125,13 +152,15 @@ export default function FilesPage() {
             </span>
           ))}
           <button aria-label={t('files.favorite')} onClick={toggleFav} className="ml-1 text-mute hover:text-fg"><Star className={cx('size-4', favs.includes(path) && 'fill-[#f2c94c] text-[#f2c94c]')} /></button>
-        </nav>
+          <button aria-label={t('files.path_edit')} onClick={() => setTyping(path)} className="ml-1 text-mute hover:text-fg"><Pencil className="size-3.5" /></button>
+        </nav>}
         <Button size="sm" onClick={() => setSearch({ q: '', content: false })}><Search className="size-3.5" /><span className="max-sm:hidden">{t('common.search')}</span></Button>
         {canSftp && <AvScanButton paths={sel.size ? [...sel] : [path]} />}
-        {canSftp && <SftpButton dir={path} />}
+        {write && <Button size="sm" onClick={() => setDl(true)} data-download-here><CloudDownload className="size-3.5" /><span className="max-sm:hidden">{t('dl.here')}</span></Button>}
+        {canSftp && <Button size="sm" onClick={() => setConnect(true)} data-connect><Network className="size-3.5" /><span className="max-sm:hidden">{t('conn.button')}</span></Button>}
         {canSftp && <SyncButton path={path} />}
         {write && <>
-          <Button size="sm" onClick={() => setPrompt({ kind: 'dir' })}><FolderPlus className="size-3.5" /><span className="max-sm:hidden">{t('files.new_folder')}</span></Button>
+          <Button size="sm" onClick={() => setPrompt({ kind: 'dir' })} data-new-folder><FolderPlus className="size-3.5" /><span className="max-sm:hidden">{t('files.new_folder')}</span></Button>
           <Button size="sm" onClick={() => setPrompt({ kind: 'file' })}><FilePlus className="size-3.5" /><span className="max-sm:hidden">{t('files.new_file')}</span></Button>
           <Menu trigger={<Button size="sm" variant="primary"><UploadIcon className="size-3.5" />{t('files.upload')}</Button>} items={[
             { label: t('files.upload_files'), onClick: () => fileInput.current?.click() },
@@ -179,7 +208,7 @@ export default function FilesPage() {
               {e.dir ? <Folder className="size-4 shrink-0 text-acc" /> : <File className="size-4 shrink-0 text-mute" />}
               <span className="truncate">{e.name}</span>
               {e.link && <span title={e.link_target}><Link2 className="size-3.5 text-mute" /></span>}
-              {(() => { const l = e.dir ? folderLabel(e.path) : null; return l && (
+              {(() => { const l = e.dir ? lab(e.path) : null; return l && (
                 <span title={t('flabel.' + l.key + '_d', { name: l.arg ?? '' })} className={cx('shrink-0 truncate rounded px-1.5 text-[11.5px]', l.danger ? 'bg-warn/15 text-warn' : 'bg-tint text-acc')}>
                   {t('flabel.' + l.key, { name: l.arg ?? '' })}{l.danger ? ' · ' + t('flabel.danger') : ''}</span>) })()}
             </button>
@@ -192,10 +221,12 @@ export default function FilesPage() {
       </Box>
       <div className="text-right"><button className="text-[12.5px] text-acc hover:underline" onClick={() => nav(hostPath(host, 'files-trash'))}>{t('files.open_trash')}</button></div>
       {edit && <FileEditor entry={edit} onClose={() => setEdit(null)} onSaved={done} />}
-      {perm && <PermDialog entry={perm} onClose={() => setPerm(null)} onDone={done} />}
-      {share && <ShareDialog path={share} onClose={() => setShare(null)} />}
+      {perm && <PermDialog entry={perm} onClose={() => setPerm(null)} onDone={done} warn={(() => { const l = lab(perm.path); return l?.key.startsWith('napp_') ? t('perm.app_warn', { name: l.arg ?? '' }) : undefined })()} />}
+      {share && <ShareDialog path={share} inbox={inbox} onClose={() => { setShare(null); setInbox(false) }} />}
+      {dl && <DownloadDialog dir={path} onClose={() => setDl(false)} />}
+      {connect && <ConnectDialog path={path} onClose={() => setConnect(false)} onShareLink={() => { setConnect(false); setShare(path) }} onInbox={() => { setConnect(false); setInbox(true); setShare(path) }} />}
       {prompt && <NamePrompt kind={prompt.kind} entry={prompt.entry} dir={path} selected={selected} onClose={() => setPrompt(null)} onDone={done} />}
-      {search && <SearchDialog dir={path} onClose={() => setSearch(null)} onOpen={(p) => { setSearch(null); go(parent(p)) }} />}
+      {search && <SearchDialog dir={path} top={roots.includes('/') ? '/' : roots[0] ?? path} onClose={() => setSearch(null)} onOpen={(p) => { setSearch(null); go(parent(p)) }} />}
     </div>
   )
 }
@@ -226,35 +257,6 @@ function NamePrompt({ kind, entry, dir, selected, onClose, onDone }: { kind: 'fi
   )
 }
 
-function PermDialog({ entry, onClose, onDone }: { entry: Entry; onClose: () => void; onDone: () => void }) {
-  const t = useT()
-  const run = useChange()
-  const { host } = useHost()
-  const [mode, setMode] = useState(entry.mode.replace(/^0(?=\d{3}$)/, ''))
-  const [owner, setOwner] = useState(entry.owner)
-  const [group, setGroup] = useState(entry.group)
-  const [recursive, setRecursive] = useState(false)
-  const n = parseInt(mode.padStart(3, '0').slice(-3), 8) || 0
-  const bit = (who: number, b: number) => !!(n & (b << (who * 3)))
-  const flip = (who: number, b: number) => setMode((n ^ (b << (who * 3))).toString(8).padStart(3, '0'))
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={t('files.permissions')} description={<span className="num">{entry.path}</span>}
-      footer={<><Button className="ml-auto" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" disabled={!/^[0-7]{3,4}$/.test(mode)} onClick={() => { onClose(); run('file.chmod', { path: entry.path, mode, owner: owner !== entry.owner ? owner : '', group: group !== entry.group ? group : '', recursive }, { host, onDone }) }}>{t('common.next')}</Button></>}>
-      <table className="mx-4 mt-3 text-[13px]">
-        <thead><tr className="text-mute"><th /><th className="px-3 font-normal">{t('perm.read')}</th><th className="px-3 font-normal">{t('perm.write')}</th><th className="px-3 font-normal">{t('perm.exec')}</th></tr></thead>
-        <tbody>{[[2, 'perm.owner'], [1, 'perm.group'], [0, 'perm.others']].map(([who, label]) => (
-          <tr key={label}><td className="pr-3 text-mute">{t(label as string)}</td>{[4, 2, 1].map((b) => <td key={b} className="px-3 text-center"><input type="checkbox" checked={bit(who as number, b)} onChange={() => flip(who as number, b)} aria-label={`${t(label as string)} ${b}`} /></td>)}</tr>
-        ))}</tbody>
-      </table>
-      <Field label={t('perm.numeric')}><Input className="num w-24" value={mode} onChange={(e) => setMode(e.target.value.replace(/[^0-7]/g, '').slice(0, 4))} /></Field>
-      <div className="grid grid-cols-2"><Field label={t('perm.owner')}><Input value={owner} onChange={(e) => setOwner(e.target.value)} /></Field><Field label={t('perm.group')}><Input value={group} onChange={(e) => setGroup(e.target.value)} /></Field></div>
-      {entry.dir && <div className="px-4 py-3"><Switch checked={recursive} onChange={setRecursive} label={t('perm.recursive')} /></div>}
-      <div className="h-3" />
-    </Dialog>
-  )
-}
-
 function FileEditor({ entry, onClose, onSaved }: { entry: Entry; onClose: () => void; onSaved: () => void }) {
   const t = useT()
   const run = useChange()
@@ -276,6 +278,15 @@ function FileEditor({ entry, onClose, onSaved }: { entry: Entry; onClose: () => 
   }, [entry.path, host, preview])
   const readOnly = !can(user, 'files.write') || !!state?.truncated || !!state?.binary
   const save = () => run('file.write', { path: entry.path, content: draft, expect_mtime: state!.mtime }, { host, onDone: () => { onSaved(); onClose() } })
+  // Ctrl/⌘+S: save and keep editing
+  const saveKeep = () => { if (!state || readOnly || draft === state.text) return; run('file.write', { path: entry.path, content: draft, expect_mtime: state.mtime }, { host, onDone: () => { setState({ ...state, text: draft, mtime: Math.floor(Date.now() / 1000) }); onSaved() } }) }
+  const api = useRef<EditorApi | null>(null)
+  const [wrap, setWrap] = useState(() => localStorage.getItem('berth.ed.wrap') === '1')
+  const [size, setSize] = useState(() => Number(localStorage.getItem('berth.ed.size')) || 12.5)
+  const [lang, setLang] = useState(languageOf(entry.name))
+  const [full, setFull] = useState(false)
+  useEffect(() => { localStorage.setItem('berth.ed.wrap', wrap ? '1' : '0'); localStorage.setItem('berth.ed.size', String(size)) }, [wrap, size])
+  const lines = draft.split('\n').length
   return (
     <Drawer open onOpenChange={(o) => !o && onClose()} title={<span className="num">{entry.path}</span>}
       right={<a href={`/api/v1/hosts/${host}/files/download?path=${encodeURIComponent(entry.path)}`}><Button size="sm"><Download className="size-3.5" />{t('files.download')}</Button></a>}
@@ -292,16 +303,33 @@ function FileEditor({ entry, onClose, onSaved }: { entry: Entry; onClose: () => 
         {state?.binary && <Empty title={t('files.binary')}>{t('files.binary_hint')}</Empty>}
         {state && !state.binary && <>
           {state.truncated && <div className="mb-2"><Pill tone="warn">{t('files.too_large')}</Pill></div>}
-          <CodeEditor value={draft} onChange={setDraft} language={languageOf(entry.name)} readOnly={readOnly} height="calc(100vh - 170px)" />
+          <div className={cx(full && 'fixed inset-0 z-[80] flex flex-col bg-canvas p-3')} data-editor>
+            <div className="mb-2 flex flex-wrap items-center gap-1 text-[12px]" data-editor-toolbar>
+              <Button size="sm" variant="ghost" onClick={() => api.current?.find()} title="⌘F"><Search className="size-3.5" />{t('ed.find')}</Button>
+              <Button size="sm" variant="ghost" onClick={() => api.current?.gotoLine()} title="⌘⌥G">{t('ed.goto')}</Button>
+              <Button size="sm" variant={wrap ? 'primary' : 'ghost'} onClick={() => setWrap(!wrap)}>{t('ed.wrap')}</Button>
+              <Button size="sm" variant="ghost" onClick={() => setSize(Math.max(10, size - 1))} aria-label={t('ed.smaller')}>A−</Button>
+              <span className="num w-8 text-center text-mute">{size}</span>
+              <Button size="sm" variant="ghost" onClick={() => setSize(Math.min(22, size + 1))} aria-label={t('ed.bigger')}>A+</Button>
+              <select className="rounded-[var(--radius-box)] border border-line bg-canvas px-1.5 py-1" value={lang} onChange={(e) => setLang(e.target.value)} aria-label={t('ed.language')}>
+                {['text', 'yaml', 'json', 'js', 'ts', 'py', 'md', 'html', 'css'].map((l) => <option key={l} value={l}>{l}</option>)}</select>
+              <span className="num ml-auto text-mute">{t('ed.lines', { n: lines })}{!readOnly && ' · ⌘S ' + t('ed.save')}</span>
+              {full && !readOnly && state && <Button size="sm" variant="primary" disabled={draft === state.text} onClick={saveKeep}>{t('action.file.write')}</Button>}
+              <Button size="sm" variant="ghost" onClick={() => setFull(!full)}>{full ? t('ed.exit_full') : t('ed.full')}</Button>
+            </div>
+            <CodeEditor value={draft} onChange={setDraft} language={lang} readOnly={readOnly} height={full ? 'calc(100vh - 70px)' : 'calc(100vh - 210px)'} wrap={wrap} fontSize={size} onSave={saveKeep} api={api} />
+          </div>
         </>}
       </div>
     </Drawer>
   )
 }
 
-function SearchDialog({ dir, onClose, onOpen }: { dir: string; onClose: () => void; onOpen: (p: string) => void }) {
+function SearchDialog({ dir, top, onClose, onOpen }: { dir: string; top: string; onClose: () => void; onOpen: (p: string) => void }) {
   const t = useT()
   const { host } = useHost()
+  const [scope, setScope] = useState<'here' | 'all'>('here')
+  const where = scope === 'all' ? top : dir
   const [q, setQ] = useState('')
   const [content, setContent] = useState(false)
   const [res, setRes] = useState<string[] | null>(null)
@@ -309,12 +337,15 @@ function SearchDialog({ dir, onClose, onOpen }: { dir: string; onClose: () => vo
   const go = async () => {
     setBusy(true)
     try {
-      const r = await get<{ result: string[] }>(`/api/v1/hosts/${host}/files/search?path=${encodeURIComponent(dir)}&${content ? 'q' : 'name'}=${encodeURIComponent(q)}`)
+      const r = await get<{ result: string[] }>(`/api/v1/hosts/${host}/files/search?path=${encodeURIComponent(where)}&${content ? 'q' : 'name'}=${encodeURIComponent(q)}`)
       setRes(r.result ?? [])
     } finally { setBusy(false) }
   }
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={t('files.search_in', { dir })} wide>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t('files.search_in', { dir: where })} wide>
+      <div className="flex gap-1 px-4 pt-3" data-search-scope>{(['here', 'all'] as const).map((s) => (
+        <Button key={s} size="sm" variant={scope === s ? 'primary' : 'ghost'} onClick={() => { setScope(s); setRes(null) }}>{t('files.scope_' + s)}</Button>
+      ))}</div>
       <form onSubmit={(e) => { e.preventDefault(); void go() }} className="flex items-center gap-2 px-4 py-3">
         <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('common.search')} />
         <Switch checked={content} onChange={setContent} label={t('files.search_content')} />

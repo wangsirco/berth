@@ -1,6 +1,7 @@
 package files
 
 import (
+	"crypto/sha1"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -25,9 +26,12 @@ type Req struct {
 	Owner       string       `json:"owner"`
 	Group       string       `json:"group"`
 	Recursive   bool         `json:"recursive"`
+	FileMode    string       `json:"file_mode"`
 	ExpectMtime int64        `json:"expect_mtime"`
 	Size        int64        `json:"size"`
 	Offset      int64        `json:"offset"`
+	Length      int64        `json:"length"`
+	PieceLen    int64        `json:"piece_len"`
 	Max         int64        `json:"max"`
 	ID          string       `json:"id"`
 	Prev        []ModeChange `json:"prev"`
@@ -91,7 +95,7 @@ func Register(s *agent.Server, m *Manager) {
 	h("POST /v1/files/mkdir", func(r *http.Request, in Req) (any, error) { return ok, Mkdir(in.Root, in.Path) })
 	h("POST /v1/files/rename", func(r *http.Request, in Req) (any, error) { return ok, Rename(in.Root, in.Path, in.To) })
 	h("POST /v1/files/chmod", func(r *http.Request, in Req) (any, error) {
-		prev, trunc, err := ChmodChown(in.Root, in.Path, in.Mode, in.Owner, in.Group, in.Recursive, 5000)
+		prev, trunc, err := ChmodChown(in.Root, in.Path, in.Mode, in.FileMode, in.Owner, in.Group, in.Recursive, 5000)
 		return map[string]any{"prev": prev, "truncated": trunc}, err
 	})
 	h("POST /v1/files/restore-modes", func(r *http.Request, in Req) (any, error) { return ok, RestoreModes(in.Root, in.Prev) })
@@ -102,6 +106,34 @@ func Register(s *agent.Server, m *Manager) {
 	h("POST /v1/files/trash/restore", func(r *http.Request, in Req) (any, error) { return ok, m.Restore(in.ID) })
 	h("POST /v1/files/trash/purge", func(r *http.Request, in Req) (any, error) { return ok, m.Purge(in.ID) })
 	h("GET /v1/files/trash", func(r *http.Request, in Req) (any, error) { return m.TrashList(), nil })
+	// SHA-1 of each piece (a .torrent with an HTTP web seed for a shared file)
+	h("POST /v1/files/pieces", func(r *http.Request, in Req) (any, error) {
+		p, err := resolve(in.Root, in.Path)
+		if err != nil {
+			return nil, err
+		}
+		if in.PieceLen < 16384 || in.PieceLen > 64<<20 {
+			return nil, errs.New(400, "files.bad_piece")
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return nil, fsErr(err, p)
+		}
+		defer f.Close()
+		var out []byte
+		buf := make([]byte, in.PieceLen)
+		for {
+			n, err := io.ReadFull(f, buf)
+			if n > 0 {
+				h := sha1.Sum(buf[:n])
+				out = append(out, h[:]...)
+			}
+			if err != nil {
+				break
+			}
+		}
+		return map[string]any{"pieces": out}, nil
+	})
 	h("POST /v1/files/upload/begin", func(r *http.Request, in Req) (any, error) {
 		id, err := m.UploadBegin(in.Root, in.Path, in.Size)
 		return map[string]string{"id": id}, err
@@ -142,7 +174,23 @@ func Register(s *agent.Server, m *Manager) {
 				agent.WriteErr(w, errs.New(400, "files.is_dir", "path", p))
 				return
 			}
-			w.Header().Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
+			size := fi.Size()
+			if in.Offset > 0 || in.Length > 0 { // a part (resumed or multi-threaded downloads)
+				if in.Offset > size {
+					agent.WriteErr(w, errs.New(416, "files.bad_range"))
+					return
+				}
+				f.Seek(in.Offset, io.SeekStart)
+				size -= in.Offset
+				if in.Length > 0 && in.Length < size {
+					size = in.Length
+				}
+			}
+			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("X-File-Name", filepath.Base(p))
+			_, _ = io.CopyN(w, f, size)
+			return
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("X-File-Name", filepath.Base(p))

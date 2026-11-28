@@ -229,7 +229,7 @@ func (c *adminCLI) info() error {
 	}
 	if n == 0 {
 		b, _ := os.ReadFile(filepath.Join(c.cfg.DataDir, "setup-url"))
-		say("还没有创建管理员。打开下面的地址完成初始化（10 分钟内有效）：", "No administrator yet. Open this link to set up the panel (valid for 10 minutes):")
+		say("还没有创建管理员。打开下面的地址完成初始化（30 分钟内有效，过期了重启面板会生成新地址）：", "No administrator yet. Open this link to set up the panel (valid for 30 minutes; restarting the panel makes a new one):")
 		fmt.Print(string(b))
 	}
 	return nil

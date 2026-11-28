@@ -294,13 +294,31 @@ IP=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' 
 echo
 printf '\033[1;32m  ✓ Berth %s %s\033[0m\n\n' "${NEW:-}" "$( [ $UPGRADE = 1 ] && echo '已升级 / upgraded' || echo '已安装 / installed')"
 if [ -s /var/lib/berth/setup-url ]; then
-  echo "  10 分钟内打开下面任意一个地址，创建超级管理员："
-  echo "  Open one of these within 10 minutes to create the super admin:"
-  if [ "$PUBLIC" = 1 ] && [ -n "$PUBIP" ]; then
-    code=$(sed -n 's#.*/setup/##p' /var/lib/berth/setup-url | head -n1)
-    echo "    https://$PUBIP:$PORT/setup/$code"
+  echo "  在浏览器里打开下面任意一个地址，完成设置（只能用一次，30 分钟内有效）："
+  echo "  Open one of these in a browser to finish setting up (one use, valid for 30 minutes):"
+  echo
+  code=$(sed -n 's#.*/setup/##p' /var/lib/berth/setup-url | head -n1)
+  first=""
+  while read -r url; do
+    host=$(printf '%s' "$url" | sed -n 's#^https://\[\{0,1\}\([^]/]*\)\]\{0,1\}:[0-9]*/.*#\1#p')
+    case "$host" in
+      *:*) label="IPv6 " ;;
+      10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) label="内网 LAN " ;;
+      *) label="公网 WAN " ;;
+    esac
+    echo "    $label $url"
+    [ -z "$first" ] && [ "$label" = "内网 LAN " ] && first=$url
+  done < /var/lib/berth/setup-url
+  if [ -n "${PUBIP:-}" ] && ! grep -q "//$PUBIP:" /var/lib/berth/setup-url; then
+    echo "    公网 WAN  https://$PUBIP:$PORT/setup/$code"
   fi
-  sed 's/^/    /' /var/lib/berth/setup-url
+  if command -v qrencode >/dev/null 2>&1 && [ -n "$first" ]; then
+    echo
+    echo "  手机扫码打开 / Scan with a phone:"
+    qrencode -t ANSIUTF8 -m 1 "$first" | sed 's/^/    /'
+  fi
+  echo
+  echo "  过期了？运行 sudo systemctl restart berth-panel 生成新地址。 Expired? Run: sudo systemctl restart berth-panel"
 else
   echo "  面板地址 / Panel: https://${IP:-<这台机器的 IP / this machine>}:$PORT（如设置了安全入口，请在后面加上 / add your security entry if set）"
 fi

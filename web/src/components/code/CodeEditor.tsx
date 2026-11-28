@@ -7,7 +7,13 @@ export interface CodeEditorProps {
   language?: string // yaml | json | js | ts | py | md | html | css | text
   readOnly?: boolean
   height?: string
+  wrap?: boolean
+  fontSize?: number
+  onSave?: () => void // Ctrl/⌘+S
+  api?: { current: EditorApi | null } // find and go-to-line from a toolbar
 }
+
+export interface EditorApi { find: () => void; gotoLine: () => void; focus: () => void }
 
 // CodeMirror is loaded only when an editor is shown (keeps the first page small).
 const Impl = lazy(() => import('./CodeMirrorImpl'))

@@ -7,7 +7,7 @@ import { markdown } from '@codemirror/lang-markdown'
 import { python } from '@codemirror/lang-python'
 import { yaml } from '@codemirror/lang-yaml'
 import { bracketMatching, defaultHighlightStyle, foldGutter, HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language'
-import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
+import { gotoLine, highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
@@ -26,10 +26,10 @@ const darkHighlight = HighlightStyle.define([
   { tag: tags.typeName, color: '#ffa657' }, { tag: tags.definition(tags.variableName), color: '#d2a8ff' },
 ])
 
-function base(dark: boolean): Extension {
+function base(dark: boolean, size = 12.5): Extension {
   return [
     EditorView.theme({
-      '&': { fontSize: '12.5px', backgroundColor: 'var(--canvas)', color: 'var(--fg)', height: '100%' },
+      '&': { fontSize: size + 'px', backgroundColor: 'var(--canvas)', color: 'var(--fg)', height: '100%' },
       '.cm-content': { fontFamily: 'var(--font-mono)', caretColor: 'var(--fg)' },
       '.cm-gutters': { backgroundColor: 'var(--soft)', color: 'var(--mute)', borderRight: '1px solid var(--line)' },
       '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--acc) 6%, transparent)' },
@@ -41,12 +41,15 @@ function base(dark: boolean): Extension {
   ]
 }
 
-export default function CodeMirrorImpl({ value, onChange, language = 'text', readOnly, height = '420px' }: CodeEditorProps) {
+export default function CodeMirrorImpl({ value, onChange, language = 'text', readOnly, height = '420px', wrap = false, fontSize = 12.5, onSave, api }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView>(null)
   const theme = useRef(new Compartment())
+  const wrapping = useRef(new Compartment())
   const change = useRef(onChange)
   change.current = onChange
+  const saving = useRef(onSave)
+  saving.current = onSave
   const { dark } = useTheme()
 
   useEffect(() => {
@@ -57,15 +60,18 @@ export default function CodeMirrorImpl({ value, onChange, language = 'text', rea
         extensions: [
           lineNumbers(), highlightActiveLineGutter(), foldGutter(), history(), drawSelection(), indentOnInput(), bracketMatching(),
           highlightActiveLine(), highlightSelectionMatches(),
-          keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+          search({ top: true }),
+          keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => { saving.current?.(); return true } }, ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+          wrapping.current.of(wrap ? EditorView.lineWrapping : []),
           langs[language]?.() ?? [],
-          theme.current.of(base(dark)),
+          theme.current.of(base(dark, fontSize)),
           EditorState.readOnly.of(!!readOnly),
           EditorView.updateListener.of((u) => { if (u.docChanged) change.current?.(u.state.doc.toString()) }),
         ],
       }),
     })
     view.current = v
+    if (api) api.current = { find: () => { openSearchPanel(v) }, gotoLine: () => { gotoLine(v) }, focus: () => v.focus() }
     return () => v.destroy()
     // the editor owns its text after creation; external value changes reset it below
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -76,7 +82,8 @@ export default function CodeMirrorImpl({ value, onChange, language = 'text', rea
     if (v && v.state.doc.toString() !== value) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value } })
   }, [value])
 
-  useEffect(() => { view.current?.dispatch({ effects: theme.current.reconfigure(base(dark)) }) }, [dark])
+  useEffect(() => { view.current?.dispatch({ effects: theme.current.reconfigure(base(dark, fontSize)) }) }, [dark, fontSize])
+  useEffect(() => { view.current?.dispatch({ effects: wrapping.current.reconfigure(wrap ? EditorView.lineWrapping : []) }) }, [wrap])
 
   return <div ref={host} style={{ height }} className="overflow-hidden rounded-[var(--radius-box)] border border-line" />
 }

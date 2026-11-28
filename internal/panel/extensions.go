@@ -240,6 +240,7 @@ func (a *App) handleExtPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	a.pluginWake(r.Context(), id, e.Port) // a sleeping plugin starts for its page
 	target, _ := url.Parse("http://127.0.0.1:" + strconv.Itoa(e.Port))
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {

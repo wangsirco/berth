@@ -175,7 +175,13 @@ func basicPlan(name, risk string, undoable bool, cmd string) func(env change.Env
 		case (name == "container.stop" || name == "container.restart") && c.State != "running":
 			return change.Plan{}, errs.New(409, "container.not_running", "name", c.Name)
 		}
-		return change.Plan{Summary: "plan." + name, SummaryP: map[string]any{"name": c.Name, "image": c.Image}, Risk: change.Risk(risk),
+		r := change.Risk(risk)
+		if g, err := panelGuard("", c.Project, strings.TrimPrefix(name, "container.")); err != nil {
+			return change.Plan{}, err
+		} else if g != "" {
+			r = g
+		}
+		return change.Plan{Summary: "plan." + name, SummaryP: map[string]any{"name": c.Name, "image": c.Image}, Risk: r,
 			Affected: []change.Object{ctrObj(c, env.Host)}, Undoable: undoable, Commands: []string{fmt.Sprintf(cmd, c.Name)}}, nil
 	}
 }
@@ -190,6 +196,9 @@ func init() {
 	change.Register(containerKind("container.remove", "destructive", "", "berth container rm {{.name}}{{if .volumes}} --volumes{{end}}",
 		func(env change.Env, c *docker.Container, p nameParams) (change.Plan, error) {
 			a := svc(env)
+			if _, err := panelGuard("", c.Project, "remove"); err != nil {
+				return change.Plan{}, err
+			}
 			a.maybeSyncRelations(env.Ctx, env.Host, nil)
 			affected := append([]change.Object{ctrObj(c, env.Host)}, a.impact(env.Host, "container", c.Name)...)
 			cmd := "docker rm -f " + c.Name
@@ -300,8 +309,14 @@ func init() {
 				if err != nil {
 					return change.Plan{}, err
 				}
+				r := change.Risk(risk)
+				if g, err := panelGuard("", pr.Name, cmd); err != nil {
+					return change.Plan{}, err
+				} else if g != "" {
+					r = g
+				}
 				return change.Plan{Summary: "plan." + name, SummaryP: map[string]any{"name": pr.Name, "services": strings.Join(pr.Services, ", ")},
-					Risk: change.Risk(risk), Affected: []change.Object{projObj(pr.Name, env.Host)}, Undoable: undo != "",
+					Risk: r, Affected: []change.Object{projObj(pr.Name, env.Host)}, Undoable: undo != "",
 					Commands: []string{"docker compose -p " + pr.Name + " " + composeArgs[cmd]}}, nil
 			},
 			Apply: func(env change.Env, raw json.RawMessage) (any, *change.UndoRecipe, error) {
@@ -330,6 +345,9 @@ func init() {
 			a := svc(env)
 			pr, err := a.findProject(env.Ctx, env.Host, parseName(raw).Name)
 			if err != nil {
+				return change.Plan{}, err
+			}
+			if _, err := panelGuard("", pr.Name, "remove"); err != nil {
 				return change.Plan{}, err
 			}
 			a.maybeSyncRelations(env.Ctx, env.Host, nil)

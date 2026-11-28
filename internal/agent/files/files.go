@@ -317,15 +317,21 @@ type ModeChange struct {
 
 // Chmod/chown p (recursively if asked). It returns every file's previous values so the
 // panel can undo; past limit files it stops collecting and returns truncated=true.
-func ChmodChown(root, p, mode, owner, group string, recursive bool, limit int) (prev []ModeChange, truncated bool, err error) {
+// fileMode (recursive only): regular files get it instead of mode (folders 755, files 644).
+func ChmodChown(root, p, mode, fileMode, owner, group string, recursive bool, limit int) (prev []ModeChange, truncated bool, err error) {
 	p, err = resolve(root, p)
 	if err != nil {
 		return nil, false, err
 	}
-	var m int64 = -1
+	var m, fm int64 = -1, -1
 	if mode != "" {
 		if m, err = strconv.ParseInt(mode, 8, 32); err != nil || m < 0 || m > 0o7777 {
 			return nil, false, errs.New(400, "files.bad_mode", "mode", mode)
+		}
+	}
+	if fileMode != "" {
+		if fm, err = strconv.ParseInt(fileMode, 8, 32); err != nil || fm < 0 || fm > 0o7777 {
+			return nil, false, errs.New(400, "files.bad_mode", "mode", fileMode)
 		}
 	}
 	uid, gid := -1, -1
@@ -353,8 +359,12 @@ func ChmodChown(root, p, mode, owner, group string, recursive bool, limit int) (
 		} else {
 			truncated = true
 		}
-		if m >= 0 {
-			if err := os.Chmod(path, os.FileMode(m)); err != nil {
+		mm := m
+		if fm >= 0 && fi.Mode().IsRegular() {
+			mm = fm
+		}
+		if mm >= 0 {
+			if err := os.Chmod(path, os.FileMode(mm)); err != nil {
 				return fsErr(err, path)
 			}
 		}
@@ -667,7 +677,7 @@ func (m *Manager) UploadChunk(id string, offset int64, data []byte) error {
 	if offset != got {
 		return errs.New(409, "files.upload_offset", "expected", got)
 	}
-	if got+int64(len(data)) > u.size {
+	if u.size >= 0 && got+int64(len(data)) > u.size { // -1: the size is known only at the end
 		return errs.New(400, "files.upload_too_big")
 	}
 	f, err := os.OpenFile(u.part, os.O_WRONLY|os.O_APPEND, 0o600)
@@ -687,7 +697,7 @@ func (m *Manager) UploadFinish(id string) error {
 		return err
 	}
 	got, _ := m.UploadStatus(id)
-	if got != u.size {
+	if u.size >= 0 && got != u.size {
 		return errs.New(409, "files.upload_incomplete", "received", got, "size", u.size)
 	}
 	if _, err := resolve(u.root, u.dest); err != nil {

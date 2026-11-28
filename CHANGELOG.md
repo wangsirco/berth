@@ -2,6 +2,49 @@
 
 简体中文在前，English below each version.
 
+## 2.0.0 · 2026-11-29
+
+**应用商店、容器、资源监视器、插件休眠、全屏安装器**
+- **应用商店换成我们自己的原生应用**：
+  - 应用直接装在系统上，但每个关在自己的沙箱里：独立用户、系统只读、只能写自己的目录和你授权的文件夹、只能监听自己的端口；
+  - 文件夹路径里外一致，不用映射；端口随时能改，绑定的网站跟着改；
+  - 只用官方发布的安装包，校验和写死；
+  - 安装向导：这是什么（版本、来源）、需要什么权限、地址、要不要备份（密码管理器这类会醒目提示）、确认；
+  - 卸载向导：默认保留数据、可撤销；删除数据要输入名字；
+  - 第一个应用：Vaultwarden（密码管理器），带管理后台令牌、导入入口。
+- **「应用与容器」改名「容器」**，容器模板移到「容器 → 模板」。
+- **面板服务归成一张卡片**：面板、代理程序、防火墙规则、网站入口、镜像仓库是面板服务，不能停止或删除，可以重启；Xray、Cloudflare 隧道、远程桌面网关是面板扩展，可以停。
+- **资源监视器**：内存、CPU 按面板服务、面板扩展、插件、我的应用、网站和项目、虚拟机、系统分组，每一行写明作用和能不能停；首页加一条按用途分色的内存条。
+- **首页可以自己摆**：像 iOS 桌面的小组件——要处理的事、快捷入口、负载圆环、网站报告（每个网站 24 小时访客和走势）、今日流量、健康、总览、应用、这台服务器、内存去向、网站卡片、AI；「编辑首页」里加、删、拖动换位置、改大小，按账号保存在服务器上，换浏览器也一样。默认不再铺满网站卡片。
+- **星标收藏**：页面标题旁的星标把页面（也可以是某个文件夹）收进首页的快捷入口；也能自己加网址或面板路径，像浏览器开始页。
+- **底部栏加高**：圆环显示 CPU、内存、磁盘，实时网速；任务、待批准、Wharf、备份、面板服务都是可点的小标签。
+- **插件不用就休眠**：默认空闲 15 分钟后休眠，打开页面自动唤醒；每个插件可以设成休眠 / 一直运行 / 停用。
+- **全屏网页安装器**：命令行只给内网 / 公网 / IPv6 一次性地址；开屏动画后十几步走完：语言、地区、硬件、管理员、网络、访问方式（含 Cloudflare）、名字、账号安全、个性化、其他账号、存储、扩展、AI 助手（含「完全批准」的红色警告）、准备就绪、功能介绍和引导、完成页。
+- **第二个原生应用 Jellyfin**：官方 ARM 包和官方 ffmpeg，媒体库文件夹只读授权，只在本机监听。Home Assistant 和 Nextcloud 在商店里说明原因后用官方容器版。
+- **按标签备份**：应用页显示用户数据、配置有没有备份，一键建备份；建备份计划时按「应用 · 用户数据」勾选。
+- **文件管理器**：
+  - 权限用人话设置，所有者和组从列表选，应用到子目录时文件夹和文件分开设，系统文件夹有保护；
+  - 应用的文件夹和授权给应用的文件夹都标出来；
+  - 每个文件夹的「连接」面板：网络硬盘（SMB，Mac 访达、Windows、手机、Time Machine，只对局域网）、WebDAV、SFTP、分享链接、收件链接。
+- **分享链接**：下载页或直链（断点续传、多线程），复制 curl / wget / aria2 命令、二维码、BT 种子；永久有效、限速、只用内网地址、下载通知；收件链接；新的「分享」页统计下载次数、过期情况和每个下载者（地址、国家、客户端、用时、是否干净）。
+- **服务器下载器**：网址、磁力、种子、迅雷链接，下完自动改归属和权限、可解压、查毒。
+  - 像资源管理器一样的导航：后退、前进、上一级、刷新；点路径栏直接输入路径跳转；
+  - 搜索可选「当前文件夹」或「整台服务器」；
+  - 在线编辑器加了工具栏：查找替换、跳到行、自动换行、字号、语法、全屏，⌘S 保存不关闭。
+- **左侧菜单**：分组可折叠，边缘可拖动、拖窄变图标栏，边缘有收起按钮，⌘B 切换。
+- **其他**：资源监视器逐台列出虚拟机；可选主题色；设置页重新加载不再清掉正在改的内容；引导会带着用户动手做一次改动。
+
+---
+
+- The store is now Berth's own native apps: sandboxed, real folder paths, ports that change any time, official downloads with fixed checksums, install and uninstall wizards; first app: Vaultwarden.
+- "Apps & containers" is now "Containers"; container templates live under Containers → Templates.
+- Panel services are one card; they cannot be stopped or removed but can be restarted. Extensions can stop.
+- The home page is widgets you arrange (add, remove, reorder, resize), with starred pages and your own links; saved per account.
+- File manager: back / forward / up, type a path, search this folder or the whole server, a richer editor.
+- Resource monitor, a memory bar by use, and a taller live status bar.
+- Plugins sleep when idle and wake for their page.
+- A full-screen web installer replaces the setup page and the welcome wizard.
+
 ## 1.6.6 · 2026-11-24
 
 **经隧道访问的判断更严格**

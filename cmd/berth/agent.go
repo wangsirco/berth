@@ -8,7 +8,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/wangsirco/berth/internal/agent/downloader"
 	"github.com/wangsirco/berth/internal/agent/drift/driftapi"
+	"github.com/wangsirco/berth/internal/agent/nativeapp"
+	"github.com/wangsirco/berth/internal/agent/shares"
 	"log"
 	"net"
 	"os"
@@ -189,6 +192,9 @@ func registerModules(s *agent.Server) {
 	proxy.Register(s)
 	traffic.Register(s, dc)
 	incus.Register(s)
+	nativeapp.Register(s)
+	shares.Register(s)
+	downloader.Register(s)
 	migrate.Register(s)
 	desktop.Register(s)
 	devenv.Register(s)

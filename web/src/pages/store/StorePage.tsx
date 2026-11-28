@@ -46,15 +46,16 @@ function Verified({ v }: { v: CatalogApp['verified'] }) {
   return <Pill>{t('store.v_untested')}</Pill>
 }
 
-export default function StorePage() {
-  return <ReauthProvider><Store /></ReauthProvider>
+export default function StorePage({ base = 'store', sub }: { base?: string; sub?: string } = {}) {
+  return <ReauthProvider><Store base={base} sub={sub} /></ReauthProvider>
 }
 
-function Store() {
+function Store({ base, sub }: { base: string; sub?: string }) {
   const t = useT()
   const pick = usePick()
   const { host } = useHost()
-  const tab = (useParams()['*'] ?? '').split('/')[0]
+  const param = (useParams()['*'] ?? '').split('/')[0]
+  const tab = sub ?? param
   const cat = useApi<{ items: CatalogApp[]; categories: string[] }>('/api/v1/store/apps')
   const [q, setQ] = useState('')
   const [category, setCategory] = useState('')
@@ -64,7 +65,7 @@ function Store() {
     (!q || (pick(a.name) + ' ' + pick(a.summary) + ' ' + a.id).toLowerCase().includes(q.toLowerCase()))), [cat.data, category, q, pick])
   return (
     <div className="space-y-3">
-      <TabBar label={t('nav.store')} value={tab} items={['', 'installed'].map((x) => ({ value: x, label: t('store.tab_' + (x || 'browse')), to: hostPath(host, 'store' + (x ? '/' + x : '')) }))} />
+      <TabBar label={t('containers.tab_templates')} value={tab} items={['', 'installed'].map((x) => ({ value: x, label: t('store.tab_' + (x || 'browse')), to: hostPath(host, base + (x ? '/' + x : '')) }))} />
       {tab === '' && <>
         <div className="flex flex-wrap items-center gap-2">
           <Input className="w-60" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('store.search')} aria-label={t('store.search')} />

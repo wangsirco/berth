@@ -42,7 +42,7 @@ export function Drawer({ open, onOpenChange, title, right, children, footer, sid
     ? 'inset-y-0 right-0 w-full lg:w-[50vw] lg:max-w-[880px] border-l data-[starting-style]:translate-x-6 data-[ending-style]:translate-x-6'
     : side === 'left'
       ? 'inset-y-0 left-0 w-[280px] max-w-[85vw] border-r data-[starting-style]:-translate-x-6 data-[ending-style]:-translate-x-6'
-      : 'inset-x-0 bottom-[29px] h-[min(46vh,520px)] border-t data-[starting-style]:translate-y-6 data-[ending-style]:translate-y-6'
+      : 'inset-x-0 bottom-[40px] h-[min(46vh,520px)] border-t data-[starting-style]:translate-y-6 data-[ending-style]:translate-y-6'
   const modal = side !== 'bottom'
   return (
     <D.Root open={open} onOpenChange={onOpenChange} modal={modal}>

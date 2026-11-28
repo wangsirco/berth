@@ -14,7 +14,7 @@ type Text = Record<string, string>
 export interface PSetting { key: string; label: Text; hint?: Text; type: 'text' | 'number' | 'bool' | 'select' | 'secret'; default?: string; options?: string[]; required?: boolean }
 export interface PManifest {
   api: number; id: string; name: Text; version: string; description: Text; author: string; homepage?: string
-  runtime: { type: 'container' | 'native'; image?: string; build?: string; port?: number; binary?: Record<string, string>; run_as?: 'plugin' | 'root'; mem_mb?: number; cpus?: number; page?: boolean }
+  runtime: { type: 'container' | 'native'; image?: string; build?: string; port?: number; binary?: Record<string, string>; run_as?: 'plugin' | 'root'; mem_mb?: number; cpus?: number; page?: boolean; keep_running?: boolean }
   system: { listen?: number[]; firewall_open?: boolean; capabilities?: string[]; read_paths?: string[]; write_paths?: string[]; host_network?: boolean; packages?: string[] }
   permissions: string[]; events?: string[]; settings?: PSetting[]
 }

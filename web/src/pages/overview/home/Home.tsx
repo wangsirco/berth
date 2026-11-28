@@ -13,6 +13,7 @@ import { useT } from '@/lib/i18n'
 import type { Berth, Host } from '@/lib/types'
 import { useEvents } from '@/lib/useEvents'
 import { daysLeft, siteName, type CertRow, type Site } from '../../sites/types'
+import { ResourceBar, useResources } from '../../resources/ResourcesPage'
 
 const card = 'rounded-2xl border border-line bg-card'
 
@@ -30,7 +31,7 @@ function Section({ title, sub, right, children }: { title: ReactNode; sub?: Reac
 }
 
 // ---- 问候 ----
-export function Greeting() {
+export function Greeting({ right }: { right?: ReactNode } = {}) {
   const t = useT()
   const nav = useNavigate()
   const { host } = useHost()
@@ -48,6 +49,7 @@ export function Greeting() {
     <div className="mb-2 flex flex-wrap items-center gap-3">
       <h1 className="text-[23px] font-semibold tracking-tight">{hello}</h1>
       <div className="ml-auto flex gap-2">
+        {right}
         {ai && <Button onClick={() => askAI('', '')}><Sparkles className="size-4" />{t('home.ask_ai')}</Button>}
         {items.length > 0 && <Menu trigger={<Button variant="primary"><Plus className="size-4" />{t('home.new')}</Button>} items={items} />}
       </div>
@@ -236,6 +238,22 @@ export function ServerBox({ host: h }: { host?: Host }) {
         {root && cell(t('home.disk'), `${bytes(root.used)} / ${bytes(root.total)}`, pct((root.used / root.total) * 100), root.used / root.total)}
         {cell(t('home.network'), '↑ ' + rate(tx), '↓ ' + rate(rx))}
       </div>
+      <MemByUse />
+    </div>
+  )
+}
+
+// who uses the memory, one bar (资源监视器 for the rest)
+export function MemByUse({ bare }: { bare?: boolean } = {}) {
+  const t = useT()
+  const { host } = useHost()
+  const { user } = useAuth()
+  const r = useResources(can(user, 'system.view') ? host : '', 15000)
+  if (!r.data) return null
+  return (
+    <div className={bare ? '' : 'mt-3 rounded-xl bg-canvas p-3'}>
+      <ResourceBar r={r.data} linked />
+      <Link to={hostPath(host, 'resources')} className="mt-1.5 inline-block text-[12.5px] text-mute hover:text-fg">{t('res.open_monitor')} →</Link>
     </div>
   )
 }

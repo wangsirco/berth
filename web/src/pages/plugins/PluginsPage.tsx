@@ -23,6 +23,7 @@ import { InstallWizard, PluginIcon, scopeText, tx, type Inspect, type PManifest 
 interface Installed {
   id: string; name: Record<string, string>; version: string; description?: Record<string, string>; permissions: string[]; scopes: string[]
   installed_by: string; installed_at: number; running: boolean; kind: 'container' | 'native' | 'extension'; plugin?: PManifest; fingerprint?: string; has_page: boolean
+  run_mode?: string; idle_minutes?: number; asleep?: boolean
 }
 interface MarketItem { id: string; name: Record<string, string>; description: Record<string, string>; author: string; version: string; icon?: string; runtime: string; run_as?: string; homepage?: string; signer?: string; tags?: string[] }
 
@@ -86,8 +87,10 @@ function InstalledList({ onInspect }: { onInspect: (i: Inspect) => void }) {
   const manage = user?.role === 'super'
   const newer = (id: string, v: string) => { const m = mk.data?.items.find((x) => x.id === id); return m && m.version !== v ? m.version : '' }
   const update = async (id: string) => { try { onInspect(await post<Inspect>('/api/v1/plugins/inspect', { market: id })) } catch (e) { alert(errText(e)) } }
+  const [runFor, setRunFor] = useState<Installed | null>(null)
   return (
     <Box title={t('plugin.installed')} count={d.data?.items.length}>
+      {runFor && <RunDialog p={runFor} onClose={() => setRunFor(null)} onDone={() => { setRunFor(null); void d.reload() }} />}
       {d.data?.items.length === 0 && <Empty title={t('plugin.none')} action={<Link to={hostPath(host, 'plugins/market')}><Button size="sm" variant="primary"><Store className="size-3.5" />{t('plugin.go_market')}</Button></Link>}>{t('plugin.none_hint')}</Empty>}
       {d.data?.items.map((e) => {
         const up = newer(e.id, e.version)
@@ -100,7 +103,8 @@ function InstalledList({ onInspect }: { onInspect: (i: Inspect) => void }) {
               <div className="flex flex-wrap items-center gap-1.5 text-[13.5px]"><b>{tx(e.name, locale) || e.id}</b><span className="num text-mute">{e.version}</span>
                 <Pill>{e.kind === 'native' ? (root ? t('plugin.rt_root') : t('plugin.rt_native')) : e.kind === 'container' ? t('plugin.rt_container') : t('plugin.rt_legacy')}</Pill>
                 {e.fingerprint ? <Pill tone="ok">{t('plugin.signed_short')}</Pill> : e.kind !== 'extension' && <Pill tone="warn">{t('plugin.unsigned_short')}</Pill>}
-                {up && <Pill tone="acc">{t('plugin.update_available', { v: up })}</Pill>}</div>
+                {up && <Pill tone="acc">{t('plugin.update_available', { v: up })}</Pill>}
+                {e.run_mode && <Pill tone={e.asleep ? undefined : 'ok'}>{e.asleep ? t('plugin.asleep') : t('plugin.run_' + e.run_mode, { n: e.idle_minutes ?? 15 })}</Pill>}</div>
               <div className="truncate text-[12px] text-mute">{tx(e.description, locale)}</div>
               <div className="mt-1 flex flex-wrap gap-1">{(e.scopes ?? []).map((s) => <Pill key={s}>{scopeText(t, s)}</Pill>)}
                 <span className="text-[11.5px] text-mute">{t('plugin.installed_by', { who: e.installed_by, ago: ago(e.installed_at, t) })}</span></div>
@@ -108,6 +112,7 @@ function InstalledList({ onInspect }: { onInspect: (i: Inspect) => void }) {
             {e.has_page && <Button size="sm" onClick={(ev) => { ev.stopPropagation(); nav(hostPath(host, 'ext/' + e.id)) }}><ExternalLink className="size-3.5" />{t('plugin.open')}</Button>}
             {manage && up && <Button size="sm" variant="primary" onClick={(ev) => { ev.stopPropagation(); void update(e.id) }}>{t('plugin.update')}</Button>}
             {manage && <span onClick={(ev) => ev.stopPropagation()}><Menu trigger={<Button size="sm" variant="ghost" aria-label={t('common.more')}><MoreHorizontal className="size-4" /></Button>} items={[
+              ...(e.kind !== 'extension' ? [{ label: t('plugin.run_menu'), onClick: () => setRunFor(e) }] : []),
               ...(e.kind === 'native' ? [{ label: t('system.svc_restart'), onClick: () => run('system.service', { name: 'berth-plugin-' + e.id, action: 'restart' }, { host: 'local' }) }] : []),
               ...(e.kind === 'native' ? [{ label: t('plugin.remove_keep'), onClick: () => run('plugin.remove', { id: e.id, keep_data: true }, { host: 'local' }) }] : []),
               { label: t('action.plugin.remove'), danger: true, onClick: () => e.kind === 'extension' ? run('ext.remove', { id: e.id }, { host: 'local' }) : run('plugin.remove', { id: e.id }, { host: 'local' }) },
@@ -193,6 +198,31 @@ function ManualSource({ onClose, onInspect }: { onClose: () => void; onInspect: 
         </>}
         <p className="text-[12px] text-mute">{t('plugin.manual_hint')}</p>
         {err && <Notice tone="bad">{err}</Notice>}
+      </div>
+    </Dialog>
+  )
+}
+
+// RunDialog: sleep when idle (default), always run, or off — per plugin
+function RunDialog({ p, onClose, onDone }: { p: Installed; onClose: () => void; onDone: () => void }) {
+  const t = useT()
+  const run = useChange()
+  const [locale] = useLocale()
+  const [mode, setMode] = useState(p.run_mode ?? 'sleep')
+  const [idle, setIdle] = useState(String(p.idle_minutes ?? 15))
+  const opt = (m: string) => (
+    <label className="flex items-start gap-2 rounded-[var(--radius-box)] border border-line p-2.5">
+      <input type="radio" className="mt-0.5" checked={mode === m} onChange={() => setMode(m)} />
+      <span><b>{t('plugin.run_opt_' + m)}</b><span className="block text-[12px] text-mute">{t('plugin.run_opt_' + m + '_d')}</span>
+        {m === 'sleep' && mode === 'sleep' && <span className="mt-1.5 flex items-center gap-1.5 text-[12.5px]">{t('plugin.idle_for')}<Input className="num w-20" value={idle} onChange={(e) => setIdle(e.target.value.replace(/\D/g, ''))} />{t('plugin.minutes')}</span>}</span>
+    </label>
+  )
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t('plugin.run_title', { name: tx(p.name, locale) || p.id })}
+      footer={<><Button className="ml-auto" onClick={onClose}>{t('common.cancel')}</Button><Button variant="primary" disabled={mode === 'sleep' && !(Number(idle) >= 1 && Number(idle) <= 1440)} onClick={() => run('plugin.run', { id: p.id, mode, idle_minutes: Number(idle) || 15 }, { host: 'local', onDone })}>{t('common.save')}</Button></>}>
+      <div className="space-y-2 px-4 py-3 text-[13px]">
+        {p.plugin?.runtime.keep_running && <p className="text-[12.5px] text-mute">{t('plugin.keep_running_note')}</p>}
+        {opt('sleep')}{opt('always')}{opt('off')}
       </div>
     </Dialog>
   )

@@ -120,6 +120,9 @@ func Register(s *agent.Server, dc *docker.Client) {
 		list, err := Services(r.Context())
 		reply(w, map[string]any{"items": list}, err)
 	})
+	s.Handle("GET /v1/system/resources", func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		agent.WriteJSON(w, 200, GetResources(r.Context()))
+	})
 	s.Handle("POST /v1/system/services/{name}/{action}", func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		reply(w, nil, ServiceAction(r.Context(), r.PathValue("name"), r.PathValue("action")))
 	})

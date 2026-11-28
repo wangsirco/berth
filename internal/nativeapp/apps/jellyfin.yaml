@@ -1,0 +1,98 @@
+# Jellyfin: the official self-contained Linux build (runtime and web client inside) and its
+# portable ffmpeg. Media folders are granted read-only; the port lives in network.xml.
+id: jellyfin
+name: Jellyfin
+category: media
+importance: recommended
+summary:
+  zh-CN: 影音服务器：把你的电影、剧集、音乐整理成海报墙，电视、手机、浏览器都能看，可以实时转码。
+  zh-TW: 影音伺服器：把你的電影、影集、音樂整理成海報牆，電視、手機、瀏覽器都能看，可以即時轉碼。
+  en: Media server for your films, shows and music, with artwork, on TVs, phones and browsers, transcoding on the fly.
+homepage: https://jellyfin.org
+license: GPL-2.0
+version: "12.4"
+origin: 官方发布 · repo.jellyfin.org jellyfin_12.4-arm64 + jellyfin-ffmpeg 7.1.4-3
+size_mb: 420
+memory_mb: 350
+sources:
+  - url: https://repo.jellyfin.org/files/server/linux/latest-stable/arm64/jellyfin_12.4-arm64.tar.gz
+    sha256: 88c81e58fabba2c58762b3cb626e0648a4127695e95d34b66ef57d4e96671de4
+    format: tar.gz
+    strip: 1
+  - url: https://repo.jellyfin.org/files/ffmpeg/linux/latest-7.x/arm64/jellyfin-ffmpeg_7.1.4-3_portable_linuxarm64-gpl.tar.xz
+    sha256: 77e4b5d044ab73e1f26c9aadaa5d6014d1782500bf2c29afb3ab81f5bea98b1f
+    format: tar.xz
+    paths: [ffmpeg, ffprobe]
+exec: jellyfin
+args: ["--datadir", "{{data}}", "--configdir", "{{config}}", "--cachedir", "{{cache}}", "--logdir", "{{logs}}", "--webdir", "{{app}}/jellyfin-web", "--ffmpeg", "{{app}}/ffmpeg"]
+env:
+  HOME: "{{data}}"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  JELLYFIN_PublishedServerUrl: "{{url}}"
+port:
+  default: 8096
+  health: /health
+files:
+  - path: "{{config}}/network.xml"
+    content: |
+      <?xml version="1.0" encoding="utf-8"?>
+      <NetworkConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+        <InternalHttpPort>{{port}}</InternalHttpPort>
+        <EnableHttps>false</EnableHttps>
+        <EnableIPv6>false</EnableIPv6>
+        <LocalNetworkAddresses>
+          <string>127.0.0.1</string>
+        </LocalNetworkAddresses>
+        <EnableRemoteAccess>true</EnableRemoteAccess>
+        <AutoDiscovery>false</AutoDiscovery>
+        <EnableUPnP>false</EnableUPnP>
+      </NetworkConfiguration>
+    patch:
+      - regex: "<InternalHttpPort>[0-9]+</InternalHttpPort>"
+        with: "<InternalHttpPort>{{port}}</InternalHttpPort>"
+folders:
+  data:
+    label: user_data
+    backup: required
+    note:
+      zh-CN: 媒体库数据库、用户、观看记录、海报和元数据
+      zh-TW: 媒體庫資料庫、使用者、觀看紀錄、海報和中繼資料
+      en: The library database, users, watch history, artwork and metadata
+  config:
+    label: config
+    backup: required
+    note:
+      zh-CN: 服务器设置、媒体库设置
+      zh-TW: 伺服器設定、媒體庫設定
+      en: Server and library settings
+  cache:
+    label: cache
+    backup: never
+    note:
+      zh-CN: 转码临时文件、图片缓存，可以清空
+      zh-TW: 轉碼暫存檔、圖片快取，可以清空
+      en: Transcoding scratch and image cache; safe to empty
+  logs:
+    label: logs
+    backup: never
+grants:
+  - key: media
+    name:
+      zh-CN: 媒体库文件夹
+      zh-TW: 媒體庫資料夾
+      en: Media folders
+    note:
+      zh-CN: 放电影、剧集、音乐的文件夹，Jellyfin 只读，不会改动你的文件
+      zh-TW: 放電影、影集、音樂的資料夾，Jellyfin 唯讀，不會改動你的檔案
+      en: Folders with films, shows and music; Jellyfin only reads them
+    write: false
+    multiple: true
+actions:
+  - id: open
+    kind: link
+    path: /
+  - id: dashboard
+    kind: link
+    path: /web/#/dashboard
+packages:                    # .NET needs OpenSSL 3; Fedora 45 moved to OpenSSL 4 and ships 3 as a compatibility library
+  dnf: [openssl3-libs]

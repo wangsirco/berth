@@ -12,11 +12,13 @@ import { Button } from '../ui/Button'
 import { Drawer } from '../ui/Dialog'
 import { CommandPalette } from './CommandPalette'
 import { HostCtx, hostPath } from './host'
+import { Tour } from './Tour'
 import { StatusBar } from './StatusBar'
 import { NameBanners } from '@/components/access/MainName'
 import { FirewallPending } from './FirewallPending'
 import { TaskDrawer } from './TaskDrawer'
 import { Sidebar } from './Sidebar'
+import { SideFrame } from './SideFrame'
 import { onRequest as onTerminalRequest } from '@/pages/terminal/store'
 import { PageTitle } from './PageTitle'
 
@@ -56,10 +58,8 @@ export function Shell() {
   return (
     <HostCtx.Provider value={{ host, hosts: hosts.data?.items ?? [{ name: host, online: true, last_seen: 0 }] }}>
       <ChangeProvider host={host}>
-        <div className="flex min-h-full pb-[29px]">
-          <aside className="sticky top-0 hidden h-[calc(100vh-29px)] w-[244px] shrink-0 border-r border-line bg-soft lg:flex">
-            <Sidebar {...side} />
-          </aside>
+        <div className="flex min-h-full pb-[40px]">
+          <SideFrame>{(rail, toggle) => <Sidebar {...side} rail={rail} onRail={toggle} />}</SideFrame>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 border-b border-line bg-soft px-3 py-2 lg:hidden">
               <button onClick={() => setMenu(true)} aria-label={t('shell.menu')} className="rounded-[9px] p-1.5 hover:bg-canvas"><MenuIcon className="size-5" /></button>
@@ -75,6 +75,7 @@ export function Shell() {
         <Drawer open={menu} onOpenChange={setMenu} side="left" title={t('shell.nav')} className="bg-soft">
           <Sidebar {...side} onNavigate={() => setMenu(false)} />
         </Drawer>
+        <Tour />
         <StatusBar onTasks={() => setTasks(true)} onPending={() => nav(hostPath(host, 'audit?status=pending_approval'))} />
         <TaskDrawer open={tasks} onOpenChange={setTasks} focus={focusTask} />
         <CommandPalette open={palette} onOpenChange={setPalette} />

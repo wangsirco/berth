@@ -1,3 +1,5 @@
+import type { StoreData } from '../store/native'
+import { useAppFolders } from '../files/appfolders'
 import { useState } from 'react'
 import { useChange } from '@/components/change/ChangeDialog'
 import { hostPath, useHost } from '@/components/shell/host'
@@ -167,7 +169,9 @@ function TargetDialog({ target, onClose, onDone }: { target?: Target; onClose: (
   )
 }
 
-function JobDialog({ job, targets, prefill, onClose, onDone }: { job?: Job; targets: Target[]; prefill?: { name: string; sources: Source[] }; onClose: () => void; onDone: () => void }) {
+export function JobDialog({ job, targets, prefill, onClose, onDone }: { job?: Job; targets: Target[]; prefill?: { name: string; sources: Source[] }; onClose: () => void; onDone: () => void }) {
+  const store = useApi<StoreData>('/api/v1/hosts/local/store-apps')
+  const appLabel = useAppFolders('local', true)
   const t = useT()
   const run = useChange()
   const { host } = useHost()
@@ -197,6 +201,8 @@ function JobDialog({ job, targets, prefill, onClose, onDone }: { job?: Job; targ
           <div className="space-y-2">
             <div className="flex flex-wrap gap-1">{chip({ type: 'panel', ref: '' }, t('backup.src_panel'))}</div>
             {(apps.data?.items.length ?? 0) > 0 && <div className="flex flex-wrap items-center gap-1"><span className="w-20 text-[12px] text-mute">{t('backup.src_apps')}</span>{apps.data!.items.map((a) => chip({ type: 'app', ref: a.name }, a.name))}</div>}
+            {(store.data?.installed.length ?? 0) > 0 && <div className="flex flex-wrap items-center gap-1"><span className="w-20 text-[12px] text-mute">{t('backup.src_store')}</span>
+              {store.data!.installed.flatMap((x) => { const m = store.data!.catalog.find((c) => c.id === x.id); return (['data', 'config'] as const).filter((f) => m?.folders[f]).map((f) => chip({ type: 'path', ref: x.dir + '/' + f }, `${m?.name ?? x.id} · ${t('nstore.folder_' + f)}`)) })}</div>}
             {(projects.data?.items.length ?? 0) > 0 && <div className="flex flex-wrap items-center gap-1"><span className="w-20 text-[12px] text-mute">{t('backup.src_projects')}</span>{projects.data!.items.filter((p) => !apps.data?.items.some((a) => a.name === p.name)).map((p) => chip({ type: 'project', ref: p.name }, p.name))}</div>}
             <div className="flex flex-wrap items-center gap-1"><span className="w-20 text-[12px] text-mute">{t('backup.src_dbs')}</span>
               {j.sources.filter((s) => s.type === 'database').map((s) => chip(s, (dbs.data?.items.find((d) => String(d.id) === s.ref.split('/')[0])?.name ?? s.ref.split('/')[0]) + '/' + s.ref.split('/')[1]))}
@@ -205,7 +211,7 @@ function JobDialog({ job, targets, prefill, onClose, onDone }: { job?: Job; targ
               <Button size="sm" disabled={!dbSel.id || !dbSel.name} onClick={() => { toggle({ type: 'database', ref: dbSel.id + '/' + dbSel.name }); setDbSel({ id: '', name: '' }) }}>＋</Button>
             </div>
             <div className="flex flex-wrap items-center gap-1"><span className="w-20 text-[12px] text-mute">{t('backup.src_paths')}</span>
-              {j.sources.filter((s) => s.type === 'path').map((s) => chip(s, s.ref))}
+              {j.sources.filter((s) => s.type === 'path' && !appLabel(s.ref)).map((s) => chip(s, s.ref))}
               <Input className="w-64" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/srv/berth/sites" aria-label={t('backup.src_paths')} />
               <Button size="sm" disabled={!path.startsWith('/')} onClick={() => { toggle({ type: 'path', ref: path }); setPath('') }}>＋</Button>
             </div>

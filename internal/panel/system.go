@@ -289,6 +289,11 @@ func init() {
 			if p.Action == "stop" || p.Action == "disable" {
 				risk = change.RiskMedium
 			}
+			if g, err := panelGuard(p.Name, "", p.Action); err != nil {
+				return change.Plan{}, err
+			} else if g != "" {
+				risk = g
+			}
 			return change.Plan{Summary: "plan.system.service_" + p.Action, SummaryP: map[string]any{"name": p.Name}, Risk: risk, Undoable: inverse[p.Action] != "",
 				Commands: []string{"systemctl " + p.Action + " " + p.Name}}, nil
 		},

@@ -33,7 +33,7 @@ describe('Shell', () => {
   it('shows the grouped sidebar and marks the current page', async () => {
     ui()
     const nav = await screen.findByRole('navigation', { name: '主导航' })
-    for (const n of ['首页', '我的东西', '网站', '应用与容器', '虚拟机', '数据库', '文件', '保护', '备份', '服务器', '系统']) {
+    for (const n of ['首页', '我的东西', '网站', '容器', '虚拟机', '数据库', '文件', '保护', '备份', '服务器', '系统']) {
       expect(nav).toHaveTextContent(n)
     }
     expect(screen.getByRole('link', { name: '首页' })).toHaveAttribute('aria-current', 'page')

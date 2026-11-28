@@ -102,6 +102,13 @@ func ServiceAction(ctx context.Context, name, action string) error {
 	if why := protectedUnits[name]; why != "" && (action == "stop" || action == "disable") {
 		return errors.New("protected:" + why)
 	}
+	if action == "restart" && (name == "berth-agent.service" || name == "berth-panel.service") {
+		// restarting the agent or the panel from within: a moment later, after this answers
+		if out, err := run(ctx, "systemd-run", "--on-active=2", "--collect", "--unit=berth-restart-"+strings.TrimSuffix(name, ".service"), "systemctl", "restart", name); err != nil {
+			return errors.New(out)
+		}
+		return nil
+	}
 	args := []string{action, name}
 	if action == "enable" || action == "disable" {
 		args = []string{action, "--now", name}

@@ -180,7 +180,8 @@ func reachableAddrs() []string {
 	for _, ifc := range ifs {
 		n := ifc.Name
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 ||
-			strings.HasPrefix(n, "docker") || strings.HasPrefix(n, "br-") || strings.HasPrefix(n, "veth") {
+			strings.HasPrefix(n, "docker") || strings.HasPrefix(n, "br-") || strings.HasPrefix(n, "veth") ||
+			strings.HasPrefix(n, "incusbr") || strings.HasPrefix(n, "virbr") || strings.HasPrefix(n, "tap") {
 			continue
 		}
 		addrs, _ := ifc.Addrs()

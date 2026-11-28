@@ -9,7 +9,7 @@ import { useT } from '@/lib/i18n'
 import type { Host } from '@/lib/types'
 import { netRx, netTx, rootDisk, type HostSample } from '@/lib/useHostLive'
 
-interface Summary {
+export interface Summary {
   sites?: { total: number; enabled: number }
   containers?: { total: number; running: number; open_ports: number }
   vms?: { total: number; running: number }
@@ -77,7 +77,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'wa
 }
 
 // one tile per area: a headline number, a line of detail, and a link to the page
-function Tiles({ s, host }: { s: Summary; host: string }) {
+export function Tiles({ s, host, compact }: { s: Summary; host: string; compact?: boolean }) {
   const t = useT()
   const tiles: { key: string; to: string; title: string; big: string; detail: React.ReactNode; tone?: 'warn' | 'bad' }[] = []
   if (s.sites) tiles.push({ key: 'sites', to: 'sites', title: t('nav.sites'), big: `${s.sites.enabled}`, detail: t('dash.sites', { total: s.sites.total }) })
@@ -97,7 +97,7 @@ function Tiles({ s, host }: { s: Summary; host: string }) {
   tiles.push({ key: 'health', to: 'monitor', title: t('dash.health'), big: attention.length ? `${attention.length}` : '✓',
     detail: attention.length ? attention.join(' · ') : t('dash.all_good', { up: s.uptime.up }), tone: attention.length ? 'bad' : undefined })
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+    <div className={cx('grid grid-cols-2 gap-3', compact ? 'sm:grid-cols-3' : 'md:grid-cols-3 xl:grid-cols-6')}>
       {tiles.map((x) => (
         <Link key={x.key} to={hostPath(host, x.to)} className="group rounded-[var(--radius-box)] border border-line px-3.5 py-3 hover:border-acc">
           <div className="text-[12px] text-mute">{x.title}</div>
