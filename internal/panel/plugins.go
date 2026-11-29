@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/wangsirco/berth/internal/trust"
 	"mime"
 	"net/http"
 	"os"
@@ -167,7 +168,8 @@ type inspectView struct {
 	Icon        string           `json:"icon,omitempty"` // data: URL
 	Screenshots []string         `json:"screenshots,omitempty"`
 	FromMarket  bool             `json:"from_market"`
-	RootBlocked string           `json:"root_blocked,omitempty"` // why a root plugin cannot be installed
+	RootBlocked string           `json:"root_blocked,omitempty"` // why it cannot be installed (root without a signature, a name only Berth may use)
+	Trust       trust.Level      `json:"trust"`                  // official, verified developer, developer, unsigned
 }
 
 func dataURL(name string, b []byte) string {
@@ -207,6 +209,10 @@ func (a *App) inspect(p *plugin.Package) inspectView {
 		}
 	}
 	v.RootBlocked = rootBlocked(p, a.pinnedSigner(m.ID))
+	v.Trust = p.Trust
+	if trust.Impersonates(m.ID, m.Author, p.Trust) {
+		v.RootBlocked = "plugin.impersonation"
+	}
 	return v
 }
 
@@ -231,6 +237,7 @@ type pluginView struct {
 	Kind        string            `json:"kind"` // container | native | extension (an older berth-extension.yaml)
 	Plugin      *plugin.Manifest  `json:"plugin,omitempty"`
 	Fingerprint string            `json:"fingerprint,omitempty"`
+	Trust       *trust.Level      `json:"trust,omitempty"`
 	Settings    map[string]string `json:"settings,omitempty"` // secrets left out
 	HasPage     bool              `json:"has_page"`
 	RunMode     string            `json:"run_mode,omitempty"` // sleep | always | off
@@ -269,6 +276,8 @@ func (a *App) plugins(ctx context.Context) []pluginView {
 			if signer != "" {
 				v.Fingerprint = plugin.Fingerprint(signer)
 			}
+			l := a.installedTrust(e.ID, signer)
+			v.Trust = &l
 			v.HasPage = m.Runtime.Type == "container" || m.Runtime.HasPage
 			v.Settings = map[string]string{}
 			for _, s := range m.Settings {
@@ -453,6 +462,10 @@ func (a *App) pluginInstall(env change.Env, in pluginInstall) (map[string]any, e
 	if why := rootBlocked(p, a.pinnedSigner(m.ID)); why != "" {
 		return nil, errs.New(403, why)
 	}
+	// only Berth may publish under its own name
+	if trust.Impersonates(m.ID, m.Author, p.Trust) {
+		return nil, errs.New(403, "plugin.impersonation")
+	}
 	envSettings, err := settingEnv(m, in.Settings)
 	if err != nil {
 		return nil, err
@@ -553,6 +566,10 @@ func (a *App) pluginInstall(env change.Env, in pluginInstall) (map[string]any, e
 	}
 	if signer != "" && a.pinnedSigner(m.ID) == "" {
 		a.db.Exec(`INSERT INTO plugin_keys(id, signer, first_seen) VALUES(?,?,?)`, m.ID, signer, time.Now().Unix())
+	}
+	if signer != "" && p.Trust.Level == "verified" && p.Publisher != nil {
+		cj, _ := json.Marshal(p.Publisher)
+		a.db.Exec(`UPDATE plugin_keys SET publisher=? WHERE id=? AND signer=?`, string(cj), m.ID, signer)
 	}
 	out := map[string]any{"id": m.ID, "version": m.Version, "port": port, "upgrade": upgrade}
 	if m.System.FirewallOpen && len(m.System.Listen) > 0 {
@@ -774,4 +791,19 @@ func init() {
 			return nil, &change.UndoRecipe{Kind: "plugin.install", Params: u}, nil
 		},
 	})
+}
+
+// installedTrust: who stands behind an installed plugin (its signature was checked when it
+// was installed; a publisher certificate is checked again, since it can expire).
+func (a *App) installedTrust(id, signer string) trust.Level {
+	var pub string
+	a.db.QueryRow(`SELECT publisher FROM plugin_keys WHERE id=? AND signer=?`, id, signer).Scan(&pub)
+	var cert *trust.SignedCertificate
+	if pub != "" {
+		var c trust.SignedCertificate
+		if json.Unmarshal([]byte(pub), &c) == nil {
+			cert = &c
+		}
+	}
+	return trust.Assess(signer, signer != "", cert, "plugin")
 }

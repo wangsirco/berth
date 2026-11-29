@@ -15,6 +15,8 @@ export interface Manifest {
   folders: Record<string, Folder>; grants?: GrantDecl[]; actions?: Action[]
   import?: { where: 'browser' | 'server'; formats: string[] }
   third_party?: boolean
+  trust?: import('@/components/TrustBadge').Trust
+  builtin_version?: string // the version built into Berth, when the official catalog offers a newer one
   packages?: { dnf?: string[]; apt?: string[] }
   security?: { preset?: string; clients?: string[]; private_paths?: string[]; login_path?: string }
 }

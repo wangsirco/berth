@@ -18,7 +18,7 @@ id: speed
 name: {en: Speed test}
 version: 1.0.0
 description: {en: iperf3 with a page}
-author: Berth
+author: Example Studio
 runtime: {type: native, binary: {arm64: bin/a, amd64: bin/a}, page: true, RUNAS}
 system: {listen: [5201], firewall_open: true, packages: [iperf3]}
 permissions: [overview:read, sites:write]
@@ -114,5 +114,27 @@ func TestSettingEnvAndCompose(t *testing.T) {
 		if !strings.Contains(y, want) {
 			t.Errorf("compose lacks %q:\n%s", want, y)
 		}
+	}
+}
+
+func TestPluginImpersonation(t *testing.T) {
+	c := newTC(t)
+	d := t.TempDir()
+	y := strings.Replace(strings.Replace(testPluginYAML, "RUNAS", "run_as: plugin", 1), "author: Example Studio", "author: Berth", 1)
+	os.WriteFile(filepath.Join(d, plugin.ManifestName), []byte(y), 0o644)
+	os.MkdirAll(filepath.Join(d, "bin"), 0o755)
+	os.WriteFile(filepath.Join(d, "bin/a"), []byte("\x7fELF"), 0o755)
+	_, priv, _ := ed25519.GenerateKey(nil)
+	b, _, err := plugin.Pack(d, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.app.storePkg(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := c.app.inspect(p)
+	if v.Trust.Level != "developer" || v.RootBlocked != "plugin.impersonation" {
+		t.Fatalf("a developer-signed plugin claiming to be by Berth: %+v", v)
 	}
 }

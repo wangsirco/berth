@@ -193,6 +193,8 @@ func (a *App) Start(ctx context.Context) {
 	go a.uptimeLoop(ctx)
 	go a.securityLoop(ctx)
 	go a.secFeedsLoop(ctx)
+	go a.catalogLoop(ctx)
+	go a.imageUpdatesLoop(ctx)
 	go a.trafficLoop(ctx)
 	go a.flowsLoop(ctx)
 	go func() { // hosts may have been reinstalled since the registry was set up

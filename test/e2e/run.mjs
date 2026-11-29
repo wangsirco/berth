@@ -1202,6 +1202,42 @@ await spec('security', async () => {
   }
 })
 
+await spec('store-trust', async () => {
+  // the store follows the official catalog; third-party apps carry their publisher's
+  // signature; nobody may publish under Berth's name
+  const status = (await api('/api/v1/store-apps/catalog')).body
+  assert(status.hours === 6 && status.key, 'catalog status: ' + JSON.stringify(status))
+  const chk = await post('/api/v1/store-apps/catalog/check', {})
+  const after = (await api('/api/v1/store-apps/catalog')).body
+  // before anything is published the check succeeds and says so; a fault is recorded as one
+  assert(after.checked_at > 0 && (chk.status === 200 ? (after.error === '' || after.error_code === 'store.catalog_none') : after.error !== ''), 'check now runs and records the outcome: ' + JSON.stringify(after))
+  const { generateKeyPairSync, sign } = await import('node:crypto')
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const pub = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64')
+  const manifest = (id) => `id: ${id}\nname: Demo Notes\nsummary: {en: a demo}\nversion: 1.0.0\nhomepage: https://example.com\nlicense: MIT\norigin: example\nsize_mb: 1\nmemory_mb: 10\nsources:\n  - url: https://example.com/demo.tar.gz\n    sha256: ${'a'.repeat(64)}\n    format: tar.gz\nexec: demo\nport: {default: 18990, health: /}\nfolders: {data: {label: user_data, backup: required}}\n`
+  const sigOf = (m) => pub + '\n' + sign(null, Buffer.from(m), privateKey).toString('base64') + '\n'
+  // unsigned: only in developer mode
+  let c = await change('napp.thirdparty.add', { manifest: manifest('demo-notes') })
+  assert(JSON.stringify(c).includes('store.dev_mode_needed'), 'unsigned refused outside developer mode: ' + JSON.stringify(c).slice(0, 200))
+  // a developer signature is accepted, and shown as such
+  c = await change('napp.thirdparty.add', { manifest: manifest('demo-notes'), signature: sigOf(manifest('demo-notes')) })
+  assert(c.status === 'done', 'signed app added: ' + JSON.stringify(c.error ?? c).slice(0, 200))
+  const cat = (await api('/api/v1/hosts/local/store-apps')).body.catalog
+  const demo = cat.find((m) => m.id === 'demo-notes')
+  assert(demo && demo.third_party && demo.trust.level === 'developer' && demo.trust.fingerprint, 'listed with its trust: ' + JSON.stringify(demo?.trust))
+  // using Berth's name without Berth's signature is refused
+  c = await change('napp.thirdparty.add', { manifest: manifest('berth-notes'), signature: sigOf(manifest('berth-notes')) })
+  assert(JSON.stringify(c).includes('plugin.impersonation'), 'impersonation refused: ' + JSON.stringify(c).slice(0, 200))
+  // a manifest changed after signing is refused
+  c = await change('napp.thirdparty.add', { manifest: manifest('demo-notes') + '# changed\n', signature: sigOf(manifest('demo-notes')) })
+  assert(JSON.stringify(c).includes('store.bad_signature'), 'tampered manifest refused: ' + JSON.stringify(c).slice(0, 200))
+  await page.goto(`${BASE}/local/store`)
+  await page.waitForSelector('[data-catalog-status]', { timeout: 15000 })
+  await page.waitForSelector('[data-store-app="demo-notes"] [data-trust="developer"]', { timeout: 15000 })
+  await page.screenshot({ path: OUT + 'store-trust.png', fullPage: true })
+  assert((await change('napp.thirdparty.remove', { id: 'demo-notes' })).status === 'done', 'removed')
+})
+
 await spec('tour', async () => {
   // the guided tour: the main places, then one real change together, then the audit log
   const on = (cmd) => sh('ssh', [HOST, cmd])
@@ -4377,9 +4413,16 @@ await spec('plugins', async () => {
   sh('make', ['-s'], { cwd: ROOT + 'examples/plugins/iperf3' })
   sh('make', ['-s'], { cwd: ROOT + 'examples/plugins/whoami-root' })
   berth('keygen', work + 'k.key')
-  berth('pack', 'examples/plugins/iperf3', '--key', work + 'k.key', '-o', work + 'iperf3.berthplugin')
-  berth('pack', 'examples/plugins/whoami-root', '-o', work + 'root-unsigned.berthplugin')
-  berth('pack', 'examples/plugins/whoami-root', '--key', work + 'k.key', '-o', work + 'root.berthplugin')
+  // the examples name Berth as their author, which only Berth's own key may sign: the test
+  // signs copies under a neutral author with a key of its own
+  for (const d of ['iperf3', 'whoami-root']) {
+    sh('cp', ['-R', ROOT + 'examples/plugins/' + d, work + d])
+    const y = work + d + '/berth-plugin.yaml'
+    writeFileSync(y, readFileSync(y, 'utf8').replace(/^author:.*$/m, 'author: Example Studio'))
+  }
+  berth('pack', work + 'iperf3', '--key', work + 'k.key', '-o', work + 'iperf3.berthplugin')
+  berth('pack', work + 'whoami-root', '-o', work + 'root-unsigned.berthplugin')
+  berth('pack', work + 'whoami-root', '--key', work + 'k.key', '-o', work + 'root.berthplugin')
   const uploadVia = async (file) => {
     await page.goto(`${BASE}/local/plugins`)
     await click(btn('手动安装'))

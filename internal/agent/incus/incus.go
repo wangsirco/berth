@@ -156,6 +156,10 @@ type Instance struct {
 	MemUsed     int64             `json:"mem_used,omitempty"`
 	CPUNs       int64             `json:"cpu_ns,omitempty"`
 	DiskUsed    int64             `json:"disk_used,omitempty"`
+	MemTotal    int64             `json:"mem_total,omitempty"` // what the machine sees as its memory (VMs, from inside)
+	NetRx       int64             `json:"net_rx,omitempty"`    // bytes received on its own network cards since it started
+	NetTx       int64             `json:"net_tx,omitempty"`
+	Processes   int               `json:"processes,omitempty"`
 	Snapshots   []Snapshot        `json:"snapshots"`
 	Forwards    []Forward         `json:"forwards"`
 	Net         NetState          `json:"net"`
@@ -193,6 +197,7 @@ type rawInstance struct {
 		Processes int `json:"processes"`
 		Memory    struct {
 			Usage int64 `json:"usage"`
+			Total int64 `json:"total"`
 		} `json:"memory"`
 		CPU struct {
 			Usage int64 `json:"usage"`
@@ -201,6 +206,10 @@ type rawInstance struct {
 			Usage int64 `json:"usage"`
 		} `json:"disk"`
 		Network map[string]struct {
+			Counters struct {
+				BytesReceived int64 `json:"bytes_received"`
+				BytesSent     int64 `json:"bytes_sent"`
+			} `json:"counters"`
 			Addresses []struct {
 				Family  string `json:"family"`
 				Address string `json:"address"`
@@ -244,7 +253,13 @@ func (r rawInstance) convert() Instance {
 	}
 	if s := r.State; s != nil {
 		in.Agent = r.Type != "virtual-machine" || s.Processes >= 0
-		in.MemUsed, in.CPUNs = s.Memory.Usage, s.CPU.Usage
+		in.MemUsed, in.CPUNs, in.MemTotal, in.Processes = s.Memory.Usage, s.CPU.Usage, s.Memory.Total, max(s.Processes, 0)
+		for nic, n := range s.Network {
+			if nic != "lo" && !innerNIC.MatchString(nic) {
+				in.NetRx += n.Counters.BytesReceived
+				in.NetTx += n.Counters.BytesSent
+			}
+		}
 		if d, ok := s.Disk["root"]; ok {
 			in.DiskUsed = d.Usage
 		}

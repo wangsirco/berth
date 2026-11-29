@@ -11,6 +11,9 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 git -C "$SRC" archive HEAD | tar -x -C "$TMP"
 grep -v '^#' "$SRC/.publicignore" | while read -r p; do [ -n "$p" ] && rm -rf "${TMP:?}/$p"; done
+# the one workflow that has to run in the public repository: the daily app catalog
+mkdir -p "$TMP/.github/workflows"
+git -C "$SRC" show HEAD:.github/workflows/app-catalog.yml > "$TMP/.github/workflows/app-catalog.yml"
 # docs/ is a keep list, not a block list: plans, specs, protocols and handoffs written while
 # building Berth stay private even when nobody remembers to list them; only what the README and
 # plugin authors use goes out

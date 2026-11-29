@@ -3,6 +3,7 @@ import { AlertTriangle, BadgeCheck, Box as BoxIcon, Cpu, ShieldAlert, ShieldQues
 import { useState } from 'react'
 import { useChange } from '@/components/change/ChangeDialog'
 import { Notice, Pill } from '@/components/ui/Box'
+import type { Trust } from '@/components/TrustBadge'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { Field, Input, Select, Switch } from '@/components/ui/Field'
@@ -20,7 +21,7 @@ export interface PManifest {
 }
 export interface Inspect {
   ref: string; manifest: PManifest; size: number; signed: boolean; sig_ok: boolean; fingerprint?: string; pinned_fingerprint?: string; key_changed: boolean
-  installed_version?: string; more_scopes?: string[]; arch_ok: boolean; icon?: string; screenshots?: string[]; from_market: boolean; root_blocked?: string
+  installed_version?: string; more_scopes?: string[]; arch_ok: boolean; icon?: string; screenshots?: string[]; from_market: boolean; root_blocked?: string; trust?: Trust
 }
 
 export const tx = (x: Text | undefined, locale: string) => x?.[locale] || x?.en || x?.['zh-CN'] || ''
@@ -68,7 +69,9 @@ export function InstallWizard({ info, onClose, onDone }: { info: Inspect; onClos
   const sig = !info.signed ? { tone: 'warn' as const, Icon: ShieldQuestion, text: t('plugin.unsigned') }
     : !info.sig_ok ? { tone: 'bad' as const, Icon: ShieldAlert, text: t('plugin.sig_bad') }
       : info.key_changed ? { tone: 'bad' as const, Icon: ShieldAlert, text: t('plugin.key_changed', { old: info.pinned_fingerprint ?? '', now: info.fingerprint ?? '' }) }
-        : { tone: 'ok' as const, Icon: BadgeCheck, text: t('plugin.signed', { fp: info.fingerprint ?? '' }) }
+        : info.trust?.level === 'official' ? { tone: 'ok' as const, Icon: BadgeCheck, text: t('plugin.signed_official') }
+          : info.trust?.level === 'verified' ? { tone: 'ok' as const, Icon: BadgeCheck, text: t('plugin.signed_verified', { name: info.trust.publisher ?? '', fp: info.fingerprint ?? '' }) }
+            : { tone: 'ok' as const, Icon: BadgeCheck, text: t('plugin.signed', { fp: info.fingerprint ?? '' }) }
   return (
     <Dialog open wide onOpenChange={(o) => !o && onClose()} title={info.installed_version ? t('plugin.update_title', { name: tx(m.name, locale) }) : t('plugin.install_title', { name: tx(m.name, locale) })}
       footer={<>

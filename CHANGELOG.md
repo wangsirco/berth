@@ -2,6 +2,33 @@
 
 简体中文在前，English below each version.
 
+## 2.2.0 · 未发布（草稿）
+
+这一版让应用商店的版本跟着官方走，也让「谁做的插件和应用」一眼可辨。官方发布新版本后，Berth 会自己发现并提示你一键更新；插件和第三方应用都能看出来是不是 Berth 官方出品，别人也冒充不了。
+
+### 应用版本跟着官方走
+- Berth 每天检查商店里每个应用的官方发布渠道，比如 Docker Hub 和 GitHub。发现新版本后会核对官方文件的校验和，再由 Berth 签名发布一份应用目录。
+- 面板默认每 6 小时取一次这份目录（可以改成 1 到 24 小时，也能随时「立即检查」），只认 Berth 的签名，拿到更旧的目录也不会用。
+- 装了的应用有新版本时，商店里会提示并通知你，点「更新」就行。新版本装在旧版本旁边，启动不了会自动换回旧版，更新后也能手动回滚。
+- 正在运行的容器也会定期在后台检查镜像更新，有新版本就通知，不用等你打开容器页面。
+
+### 一眼看出谁做的
+- 插件和第三方应用分四种：Berth 官方、认证开发者（Berth 为开发者的密钥担保）、开发者签名、未签名。
+- 名字以 berth 开头或者作者写成 Berth 的，必须是 Berth 官方签名，否则直接拒绝安装。
+- 开发者可以用 `berth plugin pack --key --cert` 打包插件，用 `berth trust sign-app` 给应用签名。
+
+### 第三方应用
+- 在商店设置里可以粘贴开发者给的应用清单、签名和证书，把第三方应用加进商店。
+- 签名和清单对不上的会被拒绝。没有签名的应用只能在开发者模式下添加，开发者模式默认关闭。
+
+---
+
+The store now follows official releases, and you can always tell who made a plugin or an app.
+
+- **Versions follow the official releases**: a daily check of each app's official source produces an app catalog signed by Berth; panels fetch it every 6 hours (1 to 24, or on demand), accept only Berth's signature and never an older catalog, and offer one-click updates that roll back if the new version does not start. Running containers are checked for newer images in the background.
+- **Who made it**: plugins and third-party apps are marked official, verified developer, developer-signed or unsigned; anything using Berth's name without Berth's signature is refused. `berth plugin pack --cert` and `berth trust sign-app` for developers.
+- **Third-party apps**: add a developer's manifest with its signature and certificate in the store settings; unsigned ones only in developer mode.
+
 ## 2.1.0 · 2026-11-29
 
 这一版我们对安全做了一次全面加强。以前只有网站能看到访客，现在网站、应用和面板本身的每一位来访者都看得清：从哪里来、用什么客户端、做了什么。来者不善时，Berth 会主动挡住并告诉你。像密码管理器这样的私密应用，可以只让你自己的设备连进来。

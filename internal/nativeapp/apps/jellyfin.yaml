@@ -19,11 +19,16 @@ sources:
     sha256: 88c81e58fabba2c58762b3cb626e0648a4127695e95d34b66ef57d4e96671de4
     format: tar.gz
     strip: 1
+    track: {github: jellyfin/jellyfin, tag: '^v(\d+\.\d+(?:\.\d+)?)$', url: 'https://repo.jellyfin.org/files/server/linux/latest-stable/arm64/jellyfin_{version}-arm64.tar.gz', sum: true}
   - url: https://repo.jellyfin.org/files/ffmpeg/linux/latest-7.x/arm64/jellyfin-ffmpeg_7.1.4-3_portable_linuxarm64-gpl.tar.xz
     sha256: 77e4b5d044ab73e1f26c9aadaa5d6014d1782500bf2c29afb3ab81f5bea98b1f
     format: tar.xz
     paths: [ffmpeg, ffprobe]
+    track: {github: jellyfin/jellyfin-ffmpeg, tag: '^v(7\.\d+\.\d+-\d+)$', url: 'https://repo.jellyfin.org/files/ffmpeg/linux/latest-7.x/arm64/jellyfin-ffmpeg_{version}_portable_linuxarm64-gpl.tar.xz', sum: true}
 exec: jellyfin
+update:
+  version_from: 0
+  origin: 官方发布 · repo.jellyfin.org jellyfin_{version}-arm64 + jellyfin-ffmpeg {v1}
 args: ["--datadir", "{{data}}", "--configdir", "{{config}}", "--cachedir", "{{cache}}", "--logdir", "{{logs}}", "--webdir", "{{app}}/jellyfin-web", "--ffmpeg", "{{app}}/ffmpeg"]
 env:
   HOME: "{{data}}"

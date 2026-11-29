@@ -20,7 +20,8 @@ const pluginHelp = `berth plugin — make Berth plugins (see docs/plugins/PLUGIN
 
   berth plugin init <dir> [--id ID] [--native|--container]   a working template
   berth plugin check <dir>                                    check the manifest and files
-  berth plugin pack <dir> [-o out.berthplugin] [--key FILE]   make the package (signed with --key)
+  berth plugin pack <dir> [-o out.berthplugin] [--key FILE] [--cert FILE]
+                                                              make the package (signed with --key; --cert adds your publisher certificate)
   berth plugin keygen <file>                                  a signing key (keep it private)
   berth plugin fingerprint <file.berthplugin|key file>        the signer's fingerprint
   berth plugin install|remove …                               on a panel, like other commands
@@ -104,9 +105,14 @@ func readKey(file string) (ed25519.PrivateKey, error) {
 }
 
 func pluginPack(args []string) error {
-	var dir, out, key string
+	var dir, out, key, certFile string
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case "--cert":
+			i++
+			if i < len(args) {
+				certFile = args[i]
+			}
 		case "-o":
 			i++
 			if i < len(args) {
@@ -122,7 +128,7 @@ func pluginPack(args []string) error {
 		}
 	}
 	if dir == "" {
-		return errors.New("usage: berth plugin pack <dir> [-o out.berthplugin] [--key FILE]")
+		return errors.New("usage: berth plugin pack <dir> [-o out.berthplugin] [--key FILE] [--cert FILE]")
 	}
 	var priv ed25519.PrivateKey
 	if key != "" {
@@ -131,7 +137,17 @@ func pluginPack(args []string) error {
 			return err
 		}
 	}
-	b, p, err := plugin.Pack(dir, priv)
+	var cert []byte
+	if certFile != "" {
+		var err error
+		if cert, err = os.ReadFile(certFile); err != nil {
+			return err
+		}
+		if priv == nil {
+			return errors.New("a publisher certificate needs the package to be signed (--key)")
+		}
+	}
+	b, p, err := plugin.PackWith(dir, priv, cert)
 	if err != nil {
 		return err
 	}
@@ -144,6 +160,15 @@ func pluginPack(args []string) error {
 	fmt.Printf("%s: %d KB, sha256 %s\n", out, len(b)/1024, p.SHA256)
 	if p.Signed {
 		fmt.Println("signed by", plugin.Fingerprint(p.Signer))
+		switch p.Trust.Level {
+		case "verified":
+			fmt.Println("publisher:", p.Trust.Publisher, "(certified by Berth)")
+		case "official":
+			fmt.Println("publisher: Berth (official)")
+		}
+		if p.Trust.Problem != "" {
+			fmt.Println("publisher certificate not accepted:", p.Trust.Problem)
+		}
 	} else {
 		fmt.Println("not signed (installers see a yellow warning; root plugins must be signed)")
 	}

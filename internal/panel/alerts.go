@@ -51,6 +51,8 @@ var defaultRules = []alertRule{
 	{Key: "sec_stranger", Category: "security", Severity: "info", Enabled: true},
 	{Key: "sec_attack", Category: "security", Severity: "critical", Enabled: true},
 	{Key: "sec_report", Category: "security", Severity: "info", Enabled: true},
+	{Key: "app_update", Category: "system", Severity: "info", Enabled: true},
+	{Key: "image_update", Category: "containers", Severity: "info", Enabled: true},
 	{Key: "traffic_quota", Category: "resources", Severity: "warn", Enabled: true},
 	{Key: "user_traffic_quota", Category: "resources", Severity: "warn", Enabled: true},
 	{Key: "wharf_alert", Category: "router", Severity: "warn", Enabled: true},
@@ -177,7 +179,7 @@ func (a *App) resolve(ruleKey, subject string) {
 	a.db.Exec(`UPDATE alert_events SET state='resolved', resolved_at=? WHERE id=?`, time.Now().Unix(), ev.ID)
 	ev.State, ev.Key, ev.ResolvedAt = "resolved", key, time.Now().Unix()
 	a.hub.publish(event{Type: "alert", Data: ev})
-	if rule, ok := a.alertRule(ruleKey); ok && ruleKey != "new_login" && ruleKey != "backup_failed" && ruleKey != "ban_added" && !(strings.HasPrefix(ruleKey, "sec_") && ruleKey != "sec_attack") && ruleKey != "traffic_quota" && ruleKey != "user_traffic_quota" && ruleKey != "wharf_alert" {
+	if rule, ok := a.alertRule(ruleKey); ok && ruleKey != "new_login" && ruleKey != "backup_failed" && ruleKey != "ban_added" && !(strings.HasPrefix(ruleKey, "sec_") && ruleKey != "sec_attack") && ruleKey != "app_update" && ruleKey != "image_update" && ruleKey != "traffic_quota" && ruleKey != "user_traffic_quota" && ruleKey != "wharf_alert" {
 		a.notifyEvent(rule, ev)
 	}
 }

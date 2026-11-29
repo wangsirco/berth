@@ -21,12 +21,17 @@ sources:
     sha256: 8849dead6525dbafb19fb52df9395a87c95f0fe744310e92ec5cbdea697d29b7
     format: tar.gz
     paths: [vaultwarden]
+    track: {docker_tag: '^(\d+\.\d+\.\d+)-alpine$'}   # newer official images: the program layer
   - registry: registry-1.docker.io
     repo: vaultwarden/server
     sha256: d927b034194609d65b10d190131de9b0a45d45653fb2339ac1f11f170e6955d5
     format: tar.gz
     paths: [web-vault/]
+    track: {docker_tag: '^(\d+\.\d+\.\d+)-alpine$'}   # …and the web vault layer of the same image
 exec: vaultwarden
+update:                      # how the daily catalog builder names a newer official release
+  version_from: 0
+  origin: 官方发布 · Docker Hub vaultwarden/server:{version}-alpine（arm64）
 env:
   DATA_FOLDER: "{{data}}"
   WEB_VAULT_FOLDER: "{{app}}/web-vault"

@@ -243,6 +243,8 @@ func Main(args []string) int {
 		err = cmdRestorePanel(args[1:])
 	case "plugin":
 		err = cmdPlugin(args[1:])
+	case "trust":
+		err = cmdTrust(args[1:])
 	case "admin":
 		err = cmdAdmin(args[1:])
 	default:

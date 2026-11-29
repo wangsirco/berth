@@ -361,4 +361,9 @@ var migrations = []string{
 	 CREATE TABLE sec_attack (host TEXT NOT NULL, object TEXT NOT NULL, state TEXT NOT NULL, since INTEGER NOT NULL, detail TEXT NOT NULL DEFAULT '{}',
 		undo TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(host, object));
 	 CREATE TABLE sec_learned (host TEXT NOT NULL, object TEXT NOT NULL, computed_at INTEGER NOT NULL, baseline TEXT NOT NULL, PRIMARY KEY(host, object))`,
+	// v56: 插件发布者证书（由 Berth 签发，证明这把密钥属于哪个开发者），装插件时记下
+	// 以及开发者模式下加进商店的第三方应用清单（签名、发布者证书一起存）
+	`ALTER TABLE plugin_keys ADD COLUMN publisher TEXT NOT NULL DEFAULT '';
+	 CREATE TABLE store_third_party (id TEXT PRIMARY KEY, manifest TEXT NOT NULL, signer TEXT NOT NULL DEFAULT '', sig TEXT NOT NULL DEFAULT '',
+		cert TEXT NOT NULL DEFAULT '', added_by TEXT NOT NULL DEFAULT '', added_at INTEGER NOT NULL)`,
 }

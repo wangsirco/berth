@@ -1,4 +1,4 @@
-import { ArchiveRestore, ChevronLeft, ExternalLink, Eye, FolderOpen, KeyRound, Lock, Play, RotateCcw, ShieldCheck, Square, Trash2, Upload } from 'lucide-react'
+import { ArchiveRestore, ArrowUpCircle, BadgeCheck, ChevronLeft, RefreshCw, Settings2, ExternalLink, Eye, FolderOpen, KeyRound, Lock, Play, RotateCcw, ShieldCheck, Square, Trash2, Upload } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useChange } from '@/components/change/ChangeDialog'
@@ -6,10 +6,12 @@ import { hostPath, useHost } from '@/components/shell/host'
 import { Box, Notice, Pill } from '@/components/ui/Box'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
-import { Field, Input } from '@/components/ui/Field'
+import { Field, Input, Switch, Textarea } from '@/components/ui/Field'
+import { newer, TrustBadge } from '@/components/TrustBadge'
 import { TabBar } from '@/components/ui/Tabs'
-import { get } from '@/lib/api'
-import { bytes } from '@/lib/format'
+import { get, post } from '@/lib/api'
+import { can, useAuth } from '@/lib/auth'
+import { ago, bytes } from '@/lib/format'
 import { useApi } from '@/lib/hooks'
 import { useLocale, useT } from '@/lib/i18n'
 import { useEvents } from '@/lib/useEvents'
@@ -44,6 +46,7 @@ export default function NativeStore() {
     <div className="space-y-3">
       <TabBar label={t('nav.store')} value={tab ?? ''} items={['', 'installed'].map((x) => ({ value: x, label: t('nstore.tab_' + (x || 'browse')) + (x === 'installed' ? ` (${d.data!.installed.length})` : ''), to: hostPath(host, 'store' + (x ? '/' + x : '')) }))} />
       <p className="text-[12.5px] text-mute">{t('nstore.intro')} <a className="text-acc hover:underline" href={hostPath(host, 'containers/templates')}>{t('nstore.docker_link')}</a></p>
+      <CatalogStatus onChecked={() => void d.reload()} />
       {list.length === 0 && <Notice>{t('nstore.none_installed')}</Notice>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {list.map((m) => {
@@ -54,9 +57,11 @@ export default function NativeStore() {
                 <span className="text-[14px] font-semibold">{m.name}</span><span className="num text-[12px] text-mute">{m.version}</span>
                 {m.importance === 'critical' && <Pill tone="warn"><Lock className="mr-0.5 inline size-3" />{t('nstore.critical_tag')}</Pill>}
                 {i && <Pill tone={i.active === 'active' ? 'ok' : 'bad'}>{t('nstore.st_' + (i.active === 'active' ? 'running' : 'stopped'))}</Pill>}
+                {i && newer(m.version, i.version) && <Pill tone="acc" data-update-available>{t('nstore.update_to', { v: m.version })}</Pill>}
               </div>
+              {m.third_party && <TrustBadge trust={m.trust ?? { level: 'unsigned' }} className="mt-0.5" />}
               <p className="mt-1 flex-1 text-[12.5px] text-mute">{tx(m.summary, locale)}</p>
-              <p className="mt-2 flex items-center gap-1 text-[11.5px] text-mute"><ShieldCheck className="size-3.5 text-acc" />{t('nstore.card_meta', { size: m.size_mb, mem: m.memory_mb })}</p>
+              <p className="mt-2 flex items-center gap-1 text-[11.5px] text-mute">{!m.third_party && <ShieldCheck className="size-3.5 text-acc" />}{t(m.third_party ? 'nstore.card_meta_third' : 'nstore.card_meta', { size: m.size_mb, mem: m.memory_mb })}</p>
               <div className="mt-2.5 flex gap-2">
                 {i ? <Button size="sm" variant="primary" onClick={() => nav(hostPath(host, 'store/app/' + m.id))}>{t('nstore.manage')}</Button>
                   : <Button size="sm" variant="primary" onClick={() => setWizard(m)}>{t('nstore.install')}</Button>}
@@ -103,6 +108,7 @@ function AppDetail({ app, inst, root, onBack, reload }: { app: Manifest; inst: I
         right={<div className="flex gap-1.5">
           {running ? <Button size="sm" onClick={() => run('napp.power', { id: app.id, action: 'stop' }, { host, onDone: reload })}><Square className="size-3.5" />{t('nstore.stop')}</Button>
             : <Button size="sm" onClick={() => run('napp.power', { id: app.id, action: 'start' }, { host, onDone: reload })}><Play className="size-3.5" />{t('nstore.start')}</Button>}
+          {newer(app.version, inst.version) && <Button size="sm" variant="primary" onClick={() => run('napp.upgrade', { id: app.id }, { host, onDone: reload })} data-upgrade><ArrowUpCircle className="size-3.5" />{t('nstore.update_to', { v: app.version })}</Button>}
           {inst.previous && <Button size="sm" onClick={() => run('napp.rollback', { id: app.id }, { host, onDone: reload })}><RotateCcw className="size-3.5" />{t('nstore.rollback', { v: inst.previous })}</Button>}
           <Button size="sm" variant="danger" onClick={() => setRemoving(true)}><Trash2 className="size-3.5" />{t('nstore.uninstall')}</Button>
         </div>}>
@@ -238,5 +244,67 @@ function AppBackup({ app, dir }: { app: Manifest; dir: string }) {
       </div>
       {making && b.data && <JobDialog targets={b.data.targets as never} prefill={{ name: app.name, sources: parts.filter((f) => app.folders[f].backup !== 'never').map((f) => ({ type: 'path', ref: dir + '/' + f })) as never }} onClose={() => setMaking(false)} onDone={() => void b.reload()} />}
     </Box>
+  )
+}
+
+// CatalogStatus: where newer versions come from and when Berth last looked.
+function CatalogStatus({ onChecked }: { onChecked: () => void }) {
+  const t = useT()
+  const { host } = useHost()
+  const { user } = useAuth()
+  const run = useChange()
+  const d = useApi<{ checked_at: number; serial: number; error: string; error_code?: string; hours: number; developer_mode: boolean; key: string }>('/api/v1/store-apps/catalog')
+  const [busy, setBusy] = useState(false)
+  const [settings, setSettings] = useState(false)
+  const [err, setErr] = useState('')
+  if (!d.data) return null
+  const s = d.data
+  const check = async () => {
+    setBusy(true); setErr('')
+    try { await post('/api/v1/store-apps/catalog/check', {}); onChecked() } catch (e) { setErr((e as Error).message) }
+    setBusy(false); void d.reload()
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-box)] bg-soft px-3 py-2 text-[12.5px]" data-catalog-status title={t('nstore.catalog_key', { fp: s.key })}>
+      <BadgeCheck className="size-4 text-acc" />
+      <span>{t('nstore.catalog_line', { h: s.hours })}</span>
+      <span className="text-mute">{s.checked_at ? t('nstore.catalog_checked', { ago: ago(s.checked_at, t) }) : t('nstore.catalog_never')}{s.serial ? ' · ' + t('nstore.catalog_serial', { n: s.serial }) : ''}</span>
+      {(err || s.error) && <span className={!err && s.error_code === 'store.catalog_none' ? 'text-mute' : 'text-bad'}>{err || s.error}</span>}
+      <Button size="sm" variant="ghost" className="ml-auto" disabled={busy} onClick={() => void check()} data-catalog-check><RefreshCw className={busy ? 'size-3.5 animate-spin' : 'size-3.5'} />{t('nstore.check_now')}</Button>
+      {can(user, 'settings.manage') && <Button size="sm" variant="ghost" onClick={() => setSettings(true)}><Settings2 className="size-3.5" />{t('nstore.settings')}</Button>}
+      {settings && <StoreSettings dev={s.developer_mode} hours={s.hours} onClose={() => { setSettings(false); void d.reload(); onChecked() }} host={host} run={run} />}
+    </div>
+  )
+}
+
+function StoreSettings({ dev, hours, onClose, host, run }: { dev: boolean; hours: number; onClose: () => void; host: string; run: ReturnType<typeof useChange> }) {
+  const t = useT()
+  const [h, setH] = useState(hours)
+  const [d, setD] = useState(dev)
+  const [man, setMan] = useState('')
+  const [sig, setSig] = useState('')
+  const [cert, setCert] = useState('')
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()} wide title={t('nstore.settings')}
+      footer={<><Button onClick={onClose}>{t('common.close')}</Button>
+        <Button variant="primary" disabled={h === hours && d === dev} onClick={() => run('store.settings.set', { developer_mode: d, catalog_hours: h }, { host, onDone: onClose })}>{t('common.save')}</Button></>}>
+      <div className="space-y-4 px-4 py-3 text-[13px]">
+        <Field label={t('nstore.catalog_hours')} hint={t('nstore.catalog_hours_hint')}><Input type="number" min={1} max={24} value={h} onChange={(e) => setH(+e.target.value)} /></Field>
+        <div>
+          <Switch checked={d} onChange={setD} label={t('nstore.dev_mode')} />
+          <p className="mt-1 text-[12px] text-mute">{t('nstore.dev_mode_hint')}</p>
+        </div>
+        <div className="space-y-2 border-t border-line pt-3" data-add-third-party>
+          <b>{t('nstore.add_third')}</b>
+          <p className="text-[12px] text-mute">{t('nstore.add_third_hint')}</p>
+          <Field label={t('nstore.third_manifest')}><Textarea rows={6} className="num text-[12px]" value={man} onChange={(e) => setMan(e.target.value)} /></Field>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Field label={t('nstore.third_sig')}><Textarea rows={3} className="num text-[12px]" value={sig} onChange={(e) => setSig(e.target.value)} /></Field>
+            <Field label={t('nstore.third_cert')}><Textarea rows={3} className="num text-[12px]" value={cert} onChange={(e) => setCert(e.target.value)} /></Field>
+          </div>
+          <Button disabled={!man.trim()} onClick={() => run('napp.thirdparty.add', { manifest: man, signature: sig, cert }, { host, onDone: onClose })}>{t('action.napp.thirdparty.add')}</Button>
+        </div>
+      </div>
+    </Dialog>
   )
 }

@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useChange } from '@/components/change/ChangeDialog'
 import { hostPath, useHost } from '@/components/shell/host'
 import { Box, Dot, Empty, Notice, Pill, Row } from '@/components/ui/Box'
+import { TrustBadge, type Trust } from '@/components/TrustBadge'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { Field, Input, Segmented } from '@/components/ui/Field'
@@ -22,7 +23,7 @@ import { InstallWizard, PluginIcon, scopeText, tx, type Inspect, type PManifest 
 
 interface Installed {
   id: string; name: Record<string, string>; version: string; description?: Record<string, string>; permissions: string[]; scopes: string[]
-  installed_by: string; installed_at: number; running: boolean; kind: 'container' | 'native' | 'extension'; plugin?: PManifest; fingerprint?: string; has_page: boolean
+  installed_by: string; installed_at: number; running: boolean; kind: 'container' | 'native' | 'extension'; plugin?: PManifest; fingerprint?: string; trust?: Trust; has_page: boolean
   run_mode?: string; idle_minutes?: number; asleep?: boolean
 }
 interface MarketItem { id: string; name: Record<string, string>; description: Record<string, string>; author: string; version: string; icon?: string; runtime: string; run_as?: string; homepage?: string; signer?: string; tags?: string[] }
@@ -102,7 +103,7 @@ function InstalledList({ onInspect }: { onInspect: (i: Inspect) => void }) {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5 text-[13.5px]"><b>{tx(e.name, locale) || e.id}</b><span className="num text-mute">{e.version}</span>
                 <Pill>{e.kind === 'native' ? (root ? t('plugin.rt_root') : t('plugin.rt_native')) : e.kind === 'container' ? t('plugin.rt_container') : t('plugin.rt_legacy')}</Pill>
-                {e.fingerprint ? <Pill tone="ok">{t('plugin.signed_short')}</Pill> : e.kind !== 'extension' && <Pill tone="warn">{t('plugin.unsigned_short')}</Pill>}
+                {e.kind !== 'extension' && <TrustBadge trust={e.trust ?? (e.fingerprint ? { level: 'developer', fingerprint: e.fingerprint } : { level: 'unsigned' })} />}
                 {up && <Pill tone="acc">{t('plugin.update_available', { v: up })}</Pill>}
                 {e.run_mode && <Pill tone={e.asleep ? undefined : 'ok'}>{e.asleep ? t('plugin.asleep') : t('plugin.run_' + e.run_mode, { n: e.idle_minutes ?? 15 })}</Pill>}</div>
               <div className="truncate text-[12px] text-mute">{tx(e.description, locale)}</div>

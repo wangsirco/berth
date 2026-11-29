@@ -9,7 +9,7 @@ import { Field, Input, Segmented, Textarea } from '@/components/ui/Field'
 import { cx } from '@/components/ui/cx'
 import { errText, post } from '@/lib/api'
 import { can, useAuth } from '@/lib/auth'
-import { bytes, datetime } from '@/lib/format'
+import { bytes, datetime, duration, rate } from '@/lib/format'
 import { useApi, useInterval } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
 import { useEvents } from '@/lib/useEvents'
@@ -21,6 +21,7 @@ import { ReauthProvider, useReauth } from '../account/reauth'
 import { openVmScreen } from './ScreenPage'
 import { PveSection } from './PvePanel'
 import { NetworkBox, PermsBox, type VmNet, type VmPerms } from './VmNetwork'
+import { colorFor, cores, lastOf, Legend, LineChart, MiniSpark, UseBar, useVmUsage, type UsageMap, type VMUsage } from './VmUsage'
 
 interface VmStatus { installed: boolean; running: boolean; kvm: boolean; vms: boolean; containers: boolean; network: boolean; page_size: number; arch: string; supported: boolean; version?: string; problems?: string[] }
 interface Img { alias: string; os: string; name: string; vm: boolean; cloud: boolean; default?: boolean }
@@ -28,7 +29,7 @@ interface Inst {
   name: string; type: 'container' | 'virtual-machine'; status: string; description?: string; created_at: string; image?: string
   cpus?: string; memory?: string; disk?: string; ipv4: string[]; mem_used?: number; disk_used?: number
   snapshots: { name: string; created_at: string }[]; forwards: { name: string; proto: string; host_port: number; target_port: number }[]
-  net?: VmNet; perms?: VmPerms; vnc?: boolean; agent?: boolean; booted_at?: number
+  net?: VmNet; perms?: VmPerms; vnc?: boolean; agent?: boolean; booted_at?: number; processes?: number
 }
 interface Data { status: VmStatus; images: Img[]; items: Inst[]; has_password: Record<string, boolean>; sizes: Record<string, [number, number, number]>; my_keys: number; agent_fix?: string }
 
@@ -80,6 +81,7 @@ function Vms() {
   const [creating, setCreating] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
   const [made, setMade] = useState<string | null>(null)
+  const usageAll = useVmUsage(!!d.data?.status.running && (d.data?.items.length ?? 0) > 0)
   if (!d.data) return d.error ? <Notice tone="bad">{d.error.message}</Notice> : <div className="p-6 text-[13px] text-mute">{t('common.loading')}</div>
   const st = d.data.status
   if (!st.running) {
@@ -98,37 +100,24 @@ function Vms() {
   }
   const items = d.data.items
   const inst = items.find((i) => i.name === open)
+  const usage = usageAll
   return (
     <div className="space-y-4">
       {(st.problems?.length ?? 0) > 0 && manage && <Notice tone="warn"><div className="flex flex-wrap items-center gap-2"><span>{t('vms.problems')}</span>
         <Button size="sm" onClick={() => run('vm.install', {}, { host, onDone: () => void d.reload() })}>{t('vms.fix')}</Button></div></Notice>}
-      <Box title={t('nav.vms')} count={items.length} right={manage && <Button size="sm" variant="primary" onClick={() => setCreating(true)}>{t('vms.new')}</Button>}>
-        {items.length === 0 && <Empty title={t('vms.none')} action={manage ? <Button variant="primary" onClick={() => setCreating(true)}>{t('vms.new')}</Button> : undefined}>{t('vms.none_hint')}</Empty>}
-        {items.map((i) => (
-          <Row key={i.name} onClick={() => setOpen(i.name)}>
-            <Dot state={running(i) ? 'ok' : i.status === 'Frozen' ? 'warn' : 'off'} />
-            <div className="min-w-0 flex-1">
-              <div className="text-[13.5px] font-semibold">{i.name} <span className="font-normal text-mute">· {i.image || '—'}</span></div>
-              <div className="num truncate text-[12px] text-mute">
-                {addrText(i, t)}<AddrTag i={i} />{i.cpus ? ` · ${i.cpus} ${t('vms.cpu_unit')}` : ''}{i.memory ? ` · ${i.memory}` : ''}
-                {running(i) && i.mem_used ? ` · ${t('vms.mem_used', { v: bytes(i.mem_used) })}` : ''}
-              </div>
-            </div>
-            <Pill tone={i.type === 'virtual-machine' ? 'acc' : undefined}>{kindLabel(i, t)}</Pill>
-            {manage && <span className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-              {running(i)
-                ? <>{i.type === 'virtual-machine' && <ScreenButton i={i} variant="ghost" />}
-                  {can(user, 'terminal.use') && shellOK(i) && <Button size="sm" variant="ghost" onClick={() => openTerminal({ target: 'instance', container: i.name })}>{t('vms.shell')}</Button>}
-                  <Button size="sm" variant="ghost" onClick={() => run('vm.stop', { name: i.name }, { host })}>{t('action.vm.stop')}</Button></>
-                : <Button size="sm" onClick={() => run('vm.start', { name: i.name }, { host })}>{t('action.vm.start')}</Button>}
-            </span>}
-          </Row>
-        ))}
-      </Box>
+      <VmOverview items={items} usage={usage} />
+      <div className="flex items-center gap-2">
+        <h2 className="text-[15px] font-semibold">{t('nav.vms')}</h2><span className="text-[12.5px] text-mute">{items.length}</span>
+        {manage && <Button size="sm" variant="primary" className="ml-auto" onClick={() => setCreating(true)}>{t('vms.new')}</Button>}
+      </div>
+      {items.length === 0 && <Box><Empty title={t('vms.none')} action={manage ? <Button variant="primary" onClick={() => setCreating(true)}>{t('vms.new')}</Button> : undefined}>{t('vms.none_hint')}</Empty></Box>}
+      <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3" data-vm-cards>
+        {items.map((i) => <VmCard key={i.name} i={i} names={items.map((x) => x.name)} hist={usage[i.name] ?? []} manage={manage} onOpen={() => setOpen(i.name)} />)}
+      </div>
       <PveSection />
       {creating && <CreateDialog data={d.data} onClose={() => setCreating(false)} onDone={(name) => { setCreating(false); void d.reload(); setMade(name) }} />}
       {made && <CreatedDialog inst={items.find((i) => i.name === made)} name={made} onScreen={() => openVmScreen(host, made)} onClose={() => { setMade(null); setOpen(made) }} />}
-      {inst && !made && <VmDrawer inst={inst} agentFix={d.data.agent_fix ?? ''} hasPassword={!!d.data.has_password[inst.name]} onClose={() => setOpen(null)} />}
+      {inst && !made && <VmDrawer usage={usage[inst.name] ?? []} inst={inst} agentFix={d.data.agent_fix ?? ''} hasPassword={!!d.data.has_password[inst.name]} onClose={() => setOpen(null)} />}
     </div>
   )
 }
@@ -271,7 +260,7 @@ function CreatedDialog({ inst: i, name, onScreen, onClose }: { inst?: Inst; name
   )
 }
 
-function VmDrawer({ inst: i, agentFix, hasPassword, onClose }: { inst: Inst; agentFix: string; hasPassword: boolean; onClose: () => void }) {
+function VmDrawer({ inst: i, usage, agentFix, hasPassword, onClose }: { inst: Inst; usage: VMUsage[]; agentFix: string; hasPassword: boolean; onClose: () => void }) {
   const t = useT()
   const run = useChange()
   const reauth = useReauth()
@@ -295,6 +284,7 @@ function VmDrawer({ inst: i, agentFix, hasPassword, onClose }: { inst: Inst; age
     <Drawer open onOpenChange={(o) => !o && onClose()} title={<span className="flex items-center gap-2">{i.name}<Pill tone={isVM ? 'acc' : undefined}>{kindLabel(i, t)}</Pill></span>}>
       <div className="space-y-4 p-4">
         {err && <Notice tone="bad">{err}</Notice>}
+        <VmResources i={i} usage={usage} />
         {manage && <div className="flex flex-wrap gap-2">
           {running(i) ? <>
             {isVM && <ScreenButton i={i} variant="primary" />}
@@ -391,5 +381,144 @@ function CloneDialog({ inst, onClose }: { inst: Inst; onClose: () => void }) {
       footer={<><Button className="ml-auto" onClick={onClose}>{t('common.cancel')}</Button><Button variant="primary" onClick={() => run('vm.clone', { name: inst.name, to }, { host, onDone: onClose })}>{t('action.vm.clone')}</Button></>}>
       <div className="px-4 py-3"><Field label={t('vms.clone_name')}><Input className="num" value={to} onChange={(e) => setTo(e.target.value.toLowerCase())} /></Field></div>
     </Dialog>
+  )
+}
+
+// ---- overview: what all machines use, at the top of the page ----
+function VmOverview({ items, usage }: { items: Inst[]; usage: UsageMap }) {
+  const t = useT()
+  const { host } = useHost()
+  const hostInfo = useApi<{ host: { cores: number; mem_total: number } }>(`/api/v1/hosts/${host}/overview`, [host])
+  const names = items.map((i) => i.name)
+  const on = items.filter(running)
+  const cpuGiven = items.reduce((a, i) => a + (Number(i.cpus) || 0), 0)
+  const now = items.map((i) => lastOf(usage[i.name]))
+  const cpuBusy = now.reduce((a, u) => a + (u?.cpu ?? 0), 0)
+  const memGiven = now.reduce((a, u) => a + (u?.mem_total ?? 0), 0)
+  const memUsed = on.reduce((a, i) => a + (lastOf(usage[i.name])?.mem_used ?? i.mem_used ?? 0), 0)
+  const diskUsed = items.reduce((a, i) => a + (i.disk_used ?? 0), 0)
+  const hc = hostInfo.data?.host
+  const cpuSeries = names.map((n) => ({ name: n, color: colorFor(names, n), points: (usage[n] ?? []).map((u) => ({ ts: u.ts, v: u.cpu })) }))
+  const memSeries = names.map((n) => ({ name: n, color: colorFor(names, n), points: (usage[n] ?? []).map((u) => ({ ts: u.ts, v: u.mem_used })) }))
+  const tile = (label: string, big: React.ReactNode, sub?: React.ReactNode) => (
+    <div className="rounded-[var(--radius-box)] border border-line bg-card px-3.5 py-3">
+      <div className="text-[12px] text-mute">{label}</div>
+      <div className="num text-[20px] font-semibold">{big}</div>
+      {sub && <div className="num text-[11.5px] text-mute">{sub}</div>}
+    </div>
+  )
+  if (items.length === 0) return null
+  return (
+    <section className="space-y-3" data-vm-overview>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        {tile(t('vmu.running'), `${on.length} / ${items.length}`)}
+        {tile(t('vmu.cpu_busy'), t('vmu.cores_v', { v: cores(cpuBusy) }), t('vmu.cpu_given', { n: cpuGiven || '—', host: hc?.cores ?? '—' }))}
+        {tile(t('vmu.mem_used'), bytes(memUsed), memGiven ? t('vmu.of_given', { v: bytes(memGiven) }) : undefined)}
+        {tile(t('vmu.mem_host'), hc ? Math.round((memGiven / Math.max(1, hc.mem_total)) * 100) + '%' : '—', hc ? t('vmu.mem_host_d', { v: bytes(hc.mem_total) }) : undefined)}
+        {tile(t('vmu.disk_used'), bytes(diskUsed))}
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Box title={t('vmu.cpu_chart')} right={<span className="text-[12px] text-mute">{t('vmu.last_10m')}</span>}>
+          <div className="space-y-2 px-4 py-3"><LineChart label={t('vmu.cpu_chart')} series={cpuSeries} fmt={(v) => t('vmu.cores_v', { v: cores(v) })} /><Legend items={cpuSeries} /></div>
+        </Box>
+        <Box title={t('vmu.mem_chart')} right={<span className="text-[12px] text-mute">{t('vmu.last_10m')}</span>}>
+          <div className="space-y-2 px-4 py-3"><LineChart label={t('vmu.mem_chart')} series={memSeries} fmt={(v) => bytes(v)} /><Legend items={memSeries} /></div>
+        </Box>
+      </div>
+    </section>
+  )
+}
+
+// ---- one card per machine ----
+function VmCard({ i, names, hist, manage, onOpen }: { i: Inst; names: string[]; hist: VMUsage[]; manage: boolean; onOpen: () => void }) {
+  const t = useT()
+  const run = useChange()
+  const { host } = useHost()
+  const { user } = useAuth()
+  const u = lastOf(hist)
+  const on = running(i)
+  const color = colorFor(names, i.name)
+  const given = Number(i.cpus) || 0
+  return (
+    <div className="flex cursor-pointer flex-col rounded-2xl border border-line bg-card p-4 transition-colors hover:border-mute" onClick={onOpen} data-vm-card={i.name}>
+      <div className="flex items-start gap-2.5">
+        <span className="mt-1.5 h-[10px] w-[3px] shrink-0 rounded-full" style={{ background: color }} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5"><b className="truncate text-[14.5px]">{i.name}</b><Dot state={on ? 'ok' : i.status === 'Frozen' ? 'warn' : 'off'} /></div>
+          <div className="truncate text-[12px] text-mute">{i.image || '—'}</div>
+          <div className="num truncate text-[12px] text-mute">{addrText(i, t)}<AddrTag i={i} /></div>
+        </div>
+        <Pill tone={i.type === 'virtual-machine' ? 'acc' : undefined}>{kindLabel(i, t)}</Pill>
+      </div>
+      {on ? (
+        <div className="mt-3 space-y-2.5">
+          <div>
+            <div className="flex items-baseline justify-between text-[12px]"><span className="text-mute">CPU</span>
+              <span className="num"><b className="font-semibold">{u ? (given ? Math.round(u.cpu_pct) + '%' : t('vmu.cores_v', { v: cores(u.cpu) })) : '—'}</b>
+                <span className="text-mute">{given ? ` · ${t('vmu.cores_of', { v: cores(u?.cpu ?? 0), n: given })}` : ''}</span></span></div>
+            <MiniSpark values={hist.map((x) => x.cpu)} color={color} max={given || undefined} />
+          </div>
+          <UseBar label={t('vmu.memory')} used={u?.mem_used ?? i.mem_used ?? 0} total={u?.mem_total ?? 0} />
+          <UseBar label={t('vmu.disk')} used={i.disk_used ?? 0} total={u?.disk_size ?? 0} />
+          <div className="num flex justify-between text-[12px] text-mute"><span>↓ {u ? rate(u.rx_bps) : '—'}</span><span>↑ {u ? rate(u.tx_bps) : '—'}</span></div>
+        </div>
+      ) : (
+        <div className="mt-3 flex-1 text-[12.5px] text-mute">{t('vmu.stopped', { cpus: i.cpus || '—', mem: i.memory || '—', disk: i.disk || '—' })}</div>
+      )}
+      {manage && (
+        <div className="mt-3 flex flex-wrap gap-1 border-t border-line pt-2.5" onClick={(e) => e.stopPropagation()}>
+          {on ? <>
+            {i.type === 'virtual-machine' && <ScreenButton i={i} variant="ghost" />}
+            {can(user, 'terminal.use') && shellOK(i) && <Button size="sm" variant="ghost" onClick={() => openTerminal({ target: 'instance', container: i.name })}>{t('vms.shell')}</Button>}
+            <Button size="sm" variant="ghost" onClick={() => run('vm.stop', { name: i.name }, { host })}>{t('action.vm.stop')}</Button>
+          </> : <Button size="sm" onClick={() => run('vm.start', { name: i.name }, { host })}>{t('action.vm.start')}</Button>}
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={onOpen}>{t('vmu.details')}</Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---- in the side panel: the machine's resources in detail ----
+function VmResources({ i, usage }: { i: Inst; usage: VMUsage[] }) {
+  const t = useT()
+  const u = lastOf(usage)
+  const given = Number(i.cpus) || 0
+  const peak = (f: (x: VMUsage) => number) => usage.reduce((a, x) => Math.max(a, f(x)), 0)
+  const avg = (f: (x: VMUsage) => number) => (usage.length ? usage.reduce((a, x) => a + f(x), 0) / usage.length : 0)
+  if (!running(i)) return null
+  const cpu = [{ name: 'CPU', color: '#2f6fd6', points: usage.map((x) => ({ ts: x.ts, v: x.cpu })) }]
+  const mem = [{ name: t('vmu.memory'), color: '#2f9a6a', points: usage.map((x) => ({ ts: x.ts, v: x.mem_used })) }]
+  const net = [
+    { name: t('vmu.down'), color: '#2f6fd6', points: usage.map((x) => ({ ts: x.ts, v: x.rx_bps })) },
+    { name: t('vmu.up'), color: '#d9622b', points: usage.map((x) => ({ ts: x.ts, v: x.tx_bps })) },
+  ]
+  const stat = (k: string, v: React.ReactNode) => <div className="rounded-lg bg-soft px-2.5 py-1.5"><div className="text-[11.5px] text-mute">{k}</div><div className="num text-[13.5px] font-semibold">{v}</div></div>
+  return (
+    <section className="space-y-3" data-vm-resources>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {stat(t('vmu.cpu_now'), u ? (given ? `${Math.round(u.cpu_pct)}%` : t('vmu.cores_v', { v: cores(u.cpu) })) : '—')}
+        {stat(t('vmu.cpu_avg_peak'), `${cores(avg((x) => x.cpu))} / ${cores(peak((x) => x.cpu))}`)}
+        {stat(t('vmu.memory'), u ? bytes(u.mem_used) : '—')}
+        {stat(t('vmu.uptime'), i.booted_at ? duration(Date.now() / 1000 - i.booted_at, t) : '—')}
+        {stat(t('vmu.cpu_given_one'), given ? t('vmu.n_cores', { n: given }) : t('vmu.unlimited'))}
+        {stat(t('vmu.mem_given'), u?.mem_total ? bytes(u.mem_total) : i.memory || t('vmu.unlimited'))}
+        {stat(t('vmu.disk'), `${bytes(i.disk_used ?? 0)}${u?.disk_size ? ' / ' + bytes(u.disk_size) : ''}`)}
+        {stat(t('vmu.processes'), i.processes ?? '—')}
+      </div>
+      <div>
+        <div className="mb-1 flex justify-between text-[12.5px]"><b>CPU</b><span className="text-mute">{given ? t('vmu.cores_of', { v: cores(u?.cpu ?? 0), n: given }) : ''}</span></div>
+        <LineChart label="CPU" series={cpu} height={110} max={given || undefined} fmt={(v) => t('vmu.cores_v', { v: cores(v) })} />
+      </div>
+      <div>
+        <div className="mb-1 flex justify-between text-[12.5px]"><b>{t('vmu.memory')}</b><span className="num text-mute">{u ? `${bytes(u.mem_used)}${u.mem_total ? ' / ' + bytes(u.mem_total) : ''}` : ''}</span></div>
+        <LineChart label={t('vmu.memory')} series={mem} height={110} max={u?.mem_total || undefined} fmt={(v) => bytes(v)} />
+      </div>
+      <div>
+        <div className="mb-1 flex items-center justify-between text-[12.5px]"><b>{t('vmu.network')}</b><Legend items={net} /></div>
+        <LineChart label={t('vmu.network')} series={net} height={100} fmt={(v) => rate(v)} />
+      </div>
+      <UseBar label={t('vmu.disk')} used={i.disk_used ?? 0} total={u?.disk_size ?? 0} />
+    </section>
   )
 }

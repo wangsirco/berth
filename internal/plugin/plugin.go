@@ -12,8 +12,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wangsirco/berth/internal/trust"
 	"io"
 	"io/fs"
 	"os"
@@ -31,8 +33,12 @@ const (
 	ManifestName = "berth-plugin.yaml"
 	SigName      = "SIGNATURE" // base64 ed25519 signature of Digest()
 	SignerName   = "SIGNER"    // base64 public key
-	API          = 1
-	MaxPackage   = 256 << 20
+	// PublisherName: an optional publisher certificate (trust.SignedCertificate as JSON). It is
+	// not part of the signed digest: Berth's own signature protects it, so a developer can add
+	// a certificate to a package without signing it again.
+	PublisherName = "PUBLISHER"
+	API           = 1
+	MaxPackage    = 256 << 20
 )
 
 type Text map[string]string // per UI language: zh-CN, zh-TW, en
@@ -286,6 +292,10 @@ type Package struct {
 	SigOK    bool
 	Size     int64
 	SHA256   string // of the package file
+	// Publisher: the certificate shipped with the package, if any; Trust: who stands
+	// behind it (official, verified, developer, unsigned, invalid)
+	Publisher *trust.SignedCertificate
+	Trust     trust.Level
 }
 
 // Digest is what a signature covers: every file's sha256 and name, sorted.
@@ -362,6 +372,11 @@ func Read(data []byte, validScope func(string) bool) (*Package, error) {
 			sig, _ = base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
 		case SignerName:
 			p.Signer = strings.TrimSpace(string(b))
+		case PublisherName:
+			var c trust.SignedCertificate
+			if json.Unmarshal(b, &c) == nil && c.Cert != "" {
+				p.Publisher = &c
+			}
 		default:
 			p.Files[name] = b
 		}
@@ -390,6 +405,7 @@ func Read(data []byte, validScope func(string) bool) (*Package, error) {
 		pub, err := base64.StdEncoding.DecodeString(p.Signer)
 		p.SigOK = err == nil && len(pub) == ed25519.PublicKeySize && len(sig) == ed25519.SignatureSize && ed25519.Verify(pub, Digest(p.Files), sig)
 	}
+	p.Trust = trust.Assess(p.Signer, p.SigOK, p.Publisher, "plugin")
 	return p, nil
 }
 
@@ -404,6 +420,12 @@ func binaries(m *Manifest) []string {
 // Pack makes a package from a folder; with a private key it is signed. Files are stored in
 // name order with fixed times, so the same folder gives the same package.
 func Pack(dir string, priv ed25519.PrivateKey) ([]byte, *Package, error) {
+	return PackWith(dir, priv, nil)
+}
+
+// PackWith is Pack with a publisher certificate to ship along (JSON of a
+// trust.SignedCertificate, as made by `berth trust certify`).
+func PackWith(dir string, priv ed25519.PrivateKey, cert []byte) ([]byte, *Package, error) {
 	files := map[string][]byte{}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -417,7 +439,7 @@ func Pack(dir string, priv ed25519.PrivateKey) ([]byte, *Package, error) {
 			}
 			return nil
 		}
-		if strings.HasPrefix(d.Name(), ".") || rel == SigName || rel == SignerName || strings.HasSuffix(rel, ".berthplugin") {
+		if strings.HasPrefix(d.Name(), ".") || rel == SigName || rel == SignerName || rel == PublisherName || strings.HasSuffix(rel, ".berthplugin") {
 			return nil
 		}
 		if !d.Type().IsRegular() {
@@ -461,6 +483,9 @@ func Pack(dir string, priv ed25519.PrivateKey) ([]byte, *Package, error) {
 		pub := priv.Public().(ed25519.PublicKey)
 		add(SignerName, []byte(base64.StdEncoding.EncodeToString(pub)+"\n"), 0o644)
 		add(SigName, []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(priv, Digest(files)))+"\n"), 0o644)
+	}
+	if len(cert) > 0 {
+		add(PublisherName, cert, 0o644)
 	}
 	tw.Close()
 	gz.Close()
