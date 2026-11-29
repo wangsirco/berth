@@ -1,0 +1,27 @@
+# Once a day: look for new official releases of the store's apps (Docker Hub tags, GitHub
+# releases), pin their downloads by SHA-256, sign the app catalog with the Berth catalog key
+# and publish it to the `app-catalog` release. Berth panels check it every few hours and
+# offer the newer versions; nothing installs without a person's click.
+name: app-catalog
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: build and publish the app catalog
+        env:
+          BERTH_CATALOG_SEED: ${{ secrets.BERTH_CATALOG_SEED }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -z "$BERTH_CATALOG_SEED" ]; then echo "no catalog signing key configured: skipping"; exit 0; fi
+          go run ./scripts/appcatalog -publish
