@@ -1211,6 +1211,7 @@ await spec('store-trust', async () => {
   const after = (await api('/api/v1/store-apps/catalog')).body
   // before anything is published the check succeeds and says so; a fault is recorded as one
   assert(after.checked_at > 0 && (chk.status === 200 ? (after.error === '' || after.error_code === 'store.catalog_none') : after.error !== ''), 'check now runs and records the outcome: ' + JSON.stringify(after))
+  console.log('    catalog: serial ' + after.serial + (after.error ? ' · ' + after.error : ''))
   const { generateKeyPairSync, sign } = await import('node:crypto')
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
   const pub = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64')

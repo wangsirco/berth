@@ -90,7 +90,7 @@ func (a *App) refreshCatalog(ctx context.Context) error {
 		return err
 	}
 	body, err := fetchText(c, u)
-	if e := errs.From(err); err != nil && e.Code == "store.catalog_http" && e.Params["status"] == 404 {
+	if err != nil && errs.From(err).Code == "store.catalog_http" && errs.From(err).Params["status"] == 404 {
 		// nothing published yet (or not any more): the built-in versions stay; not a fault
 		b, _ := json.Marshal(map[string]any{"code": "store.catalog_none"})
 		a.setSetting("store.catalog_error", string(b))
@@ -145,9 +145,16 @@ func (a *App) catalogLoop(ctx context.Context) {
 	for {
 		last, _ := strconv.ParseInt(a.setting("store.catalog_checked_at"), 10, 64)
 		if time.Since(time.Unix(last, 0)) >= time.Duration(a.catalogHours())*time.Hour {
-			if err := a.refreshCatalog(ctx); err != nil {
-				log.Printf("app catalog: %v", err)
-			}
+			func() {
+				defer func() { // a fault here must never take the panel down
+					if r := recover(); r != nil {
+						log.Printf("app catalog: %v", r)
+					}
+				}()
+				if err := a.refreshCatalog(ctx); err != nil {
+					log.Printf("app catalog: %v", err)
+				}
+			}()
 		}
 		select {
 		case <-ctx.Done():
