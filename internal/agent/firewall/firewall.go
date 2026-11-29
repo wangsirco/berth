@@ -122,6 +122,12 @@ func Render(rules []Rule, sets Sets) string {
 	}
 	b.WriteString("\tset ban_v4 {\n\t\ttype ipv4_addr\n\t\tflags interval, timeout\n\t}\n")
 	b.WriteString("\tset ban_v6 {\n\t\ttype ipv6_addr\n\t\tflags interval, timeout\n\t}\n")
+	// networks on the reputation lists the panel subscribes to (see SetReputation)
+	b.WriteString("\tset rep_v4 {\n\t\ttype ipv4_addr\n\t\tflags interval\n\t\tauto-merge\n\t}\n")
+	b.WriteString("\tset rep_v6 {\n\t\ttype ipv6_addr\n\t\tflags interval\n\t\tauto-merge\n\t}\n")
+	// ports something listens on (kept current by the agent); a first packet to any other
+	// port is logged, so port scans can be noticed (see portscan.go)
+	b.WriteString("\tset listen_tcp {\n\t\ttype inet_service\n\t}\n")
 	for _, ch := range []struct{ name, hook, port string }{
 		{"input", "input", "dport"},
 		{"forward", "forward", "ct original proto-dst"},
@@ -132,6 +138,7 @@ func Render(rules []Rule, sets Sets) string {
 		}
 		b.WriteString("\t\tct state established,related accept\n")
 		b.WriteString("\t\tip saddr @ban_v4 drop\n\t\tip6 saddr @ban_v6 drop\n")
+		b.WriteString("\t\tip saddr @rep_v4 drop\n\t\tip6 saddr @rep_v6 drop\n")
 		for _, r := range rules {
 			if !r.Enabled {
 				continue
@@ -139,6 +146,9 @@ func Render(rules []Rule, sets Sets) string {
 			for _, line := range ruleLines(r, ch.port) {
 				fmt.Fprintf(&b, "\t\t%s\n", line)
 			}
+		}
+		if ch.name == "input" {
+			b.WriteString("\t\ttcp flags & (fin|syn|rst|ack) == syn ct state new tcp dport != @listen_tcp limit rate 30/second log prefix \"berth-portscan: \" level info\n")
 		}
 		b.WriteString("\t}\n")
 	}
@@ -506,6 +516,8 @@ func Apply(ctx context.Context, d Desired, grace time.Duration) (Plan, error) {
 			run(ctx, "firewall-cmd", "--remove-rich-rule="+x)
 		}
 	}
+	loadReputation(ctx) // the table was rebuilt: put the reputation networks back
+	syncListening(ctx)
 	// what Confirm will make permanent
 	os.WriteFile(filepath.Join(Dir, "pending.nft"), []byte(p.Script), 0o600)
 	appendLines(filepath.Join(Dir, "pending-firewalld"), firewalldOps(p))
@@ -599,6 +611,7 @@ func Rollback(ctx context.Context) error {
 	if out, err := run(ctx, "/bin/sh", filepath.Join(Dir, "rollback.sh")); err != nil {
 		return fmt.Errorf("rollback: %s", out)
 	}
+	loadReputation(ctx)
 	return nil
 }
 
@@ -612,6 +625,8 @@ func Boot(ctx context.Context) {
 	}
 	if b, err := os.ReadFile(filepath.Join(Dir, "boot.nft")); err == nil && len(b) > 0 {
 		runStdin(ctx, string(b), "nft", "-f", "-")
+		loadReputation(ctx)
+		syncListening(ctx)
 	}
 }
 
@@ -650,6 +665,64 @@ func SetBans(ctx context.Context, bans map[string]int64) error {
 		fmt.Fprintf(&b, "add element inet berth ban_v6 { %s }\n", strings.Join(v6, ", "))
 	}
 	if out, err := runStdin(ctx, b.String(), "nft", "-f", "-"); err != nil {
+		return fmt.Errorf("nft: %s", out)
+	}
+	return nil
+}
+
+// RepFile keeps the reputation networks so they come back after the table is rebuilt.
+var RepFile = "/var/lib/berth/reputation.txt"
+
+// SetReputation replaces the networks dropped as known-bad (from the reputation lists the
+// panel downloads; trusted and private networks are already taken out by the panel).
+func SetReputation(ctx context.Context, nets []string) error {
+	var keep []string
+	for _, n := range nets {
+		if _, _, err := net.ParseCIDR(n); err == nil {
+			keep = append(keep, n)
+		} else if net.ParseIP(n) != nil {
+			keep = append(keep, n)
+		}
+	}
+	os.MkdirAll(filepath.Dir(RepFile), 0o755)
+	if err := os.WriteFile(RepFile, []byte(strings.Join(keep, "\n")), 0o600); err != nil {
+		return err
+	}
+	if err := EnsureTable(ctx); err != nil {
+		return err
+	}
+	return loadReputation(ctx)
+}
+
+func loadReputation(ctx context.Context) error {
+	b, err := os.ReadFile(RepFile)
+	if err != nil {
+		return nil
+	}
+	if _, err := run(ctx, "nft", "list", "set", "inet", "berth", "rep_v4"); err != nil {
+		return nil // a table from before reputation sets existed; the next firewall apply adds them
+	}
+	var v4, v6 []string
+	for _, n := range strings.Split(string(b), "\n") {
+		if n = strings.TrimSpace(n); n == "" {
+			continue
+		}
+		if strings.Contains(n, ":") {
+			v6 = append(v6, n)
+		} else {
+			v4 = append(v4, n)
+		}
+	}
+	var sb strings.Builder
+	sb.WriteString("flush set inet berth rep_v4\nflush set inet berth rep_v6\n")
+	for _, part := range [][2]any{{"rep_v4", v4}, {"rep_v6", v6}} {
+		l := part[1].([]string)
+		for i := 0; i < len(l); i += 2000 {
+			end := min(i+2000, len(l))
+			fmt.Fprintf(&sb, "add element inet berth %s { %s }\n", part[0], strings.Join(l[i:end], ", "))
+		}
+	}
+	if out, err := runStdin(ctx, sb.String(), "nft", "-f", "-"); err != nil {
 		return fmt.Errorf("nft: %s", out)
 	}
 	return nil

@@ -16,7 +16,7 @@ export interface TokenNow { id: number; name: string; kind: string; working: boo
 
 type TFn = ReturnType<typeof useT>
 
-// describe: one activity in plain words — "重启容器 n8n", "读取日志 web", "预览了 部署项目 acme".
+// describe: one activity in plain words — "重启容器 n8n", "读取日志 web", "预览了 部署项目 shop".
 export function describe(t: TFn, a: Activity): string {
   const obj = a.obj_id ? ' ' + a.obj_id : ''
   if (a.kind) {

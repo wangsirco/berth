@@ -34,7 +34,7 @@ type Env struct {
 
 // PanelEntry: the panel's own names, proxied to the panel (which still listens on its port).
 type PanelEntry struct {
-	LANHosts    []string  // local names (mini.lan, mini.local): the certificate below, signed by the panel's CA
+	LANHosts    []string  // local names (server.lan, server.local): the certificate below, signed by the panel's CA
 	PublicHosts []string  // public names: certificates from ACME like any site
 	Upstream    string    // host:port of the panel as the edge reaches it
 	Cert        CertFiles // for LANHosts
@@ -370,6 +370,48 @@ func inner(s Site, env Env) []any {
 		r = append(r, obj{"match": []any{obj{"not": []any{obj{ipMatcher: obj{"ranges": o.AllowIPs}}}}},
 			"handle": []any{refuse(403, "blocked")}, "terminal": true})
 	}
+	// 1b. security rules from the panel's layers (see panel/secpolicy.go)
+	if p := o.Policy; p != nil {
+		if len(p.Deny) > 0 {
+			r = append(r, obj{"match": []any{obj{ipMatcher: obj{"ranges": p.Deny}}}, "handle": []any{refuse(403, "blocked")}, "terminal": true})
+		}
+		for _, set := range p.Allow {
+			ranges := set
+			if len(ranges) == 0 {
+				ranges = []string{"255.255.255.255/32"} // nothing in common: nobody (the panel refuses to save this)
+			}
+			r = append(r, obj{"match": []any{obj{"not": []any{obj{ipMatcher: obj{"ranges": ranges}}}}}, "handle": []any{refuse(403, "blocked")}, "terminal": true})
+		}
+		if p.DenyUA != "" {
+			r = append(r, obj{"match": []any{obj{"header_regexp": obj{"User-Agent": obj{"pattern": p.DenyUA}}}}, "handle": []any{refuse(403, "blocked")}, "terminal": true})
+		}
+		for _, pa := range p.Paths {
+			ranges := pa.Allow
+			if len(ranges) == 0 {
+				ranges = []string{"255.255.255.255/32"}
+			}
+			r = append(r, obj{"match": []any{obj{"path": []string{pa.Path, strings.TrimSuffix(pa.Path, "/") + "/*"}, "not": []any{obj{ipMatcher: obj{"ranges": ranges}}}}},
+				"handle": []any{refuse(403, "blocked")}, "terminal": true})
+		}
+		if p.Clients != nil {
+			var ok []any
+			for _, c := range p.Clients {
+				if c.Browser {
+					m := obj{"header_regexp": obj{"User-Agent": obj{"pattern": "(?i)mozilla/"}}}
+					if c.NotUA != "" {
+						m["not"] = []any{obj{"header_regexp": obj{"User-Agent": obj{"pattern": c.NotUA}}}}
+					}
+					ok = append(ok, m)
+					continue
+				}
+				ok = append(ok, obj{"header_regexp": obj{c.Header: obj{"pattern": c.Pattern}}})
+			}
+			if len(ok) == 0 {
+				ok = []any{obj{"path": []string{"/__berth_nobody__"}}}
+			}
+			r = append(r, obj{"match": []any{obj{"not": ok}}, "handle": []any{refuse(403, "blocked")}, "terminal": true})
+		}
+	}
 	// 1-. hotlink protection: embedded files only from this site and the allowed domains
 	if h := o.Hotlink; h != nil && len(h.Exts) > 0 {
 		var paths []string
@@ -392,7 +434,11 @@ func inner(s Site, env Env) []any {
 			"handle": []any{refuse(403, "blocked")}, "terminal": true})
 	}
 	// 1a. per-client rate limit
-	if rl := o.RateLimit; rl != nil {
+	rl := o.RateLimit
+	if rl == nil && o.Policy != nil {
+		rl = o.Policy.Rate
+	}
+	if rl != nil {
 		key := "{http.request.remote.host}"
 		if o.RealIPCF {
 			key = "{http.vars.client_ip}"
@@ -401,8 +447,16 @@ func inner(s Site, env Env) []any {
 			"site" + strconv.FormatInt(s.ID, 10): obj{"key": key, "window": strconv.Itoa(rl.Window) + "s", "max_events": rl.Requests}}}}})
 	}
 	// 1b. WAF (Coraza + OWASP CRS) before anything reaches the application
-	if o.WAF != nil && !env.NoWAF {
-		r = append(r, obj{"handle": []any{obj{"handler": "waf", "load_owasp_crs": true, "directives": WAFDirectives(s.ID, *o.WAF)}}})
+	waf := o.WAF
+	if waf == nil && o.Policy != nil {
+		waf = o.Policy.WAF
+	}
+	if waf != nil && !env.NoWAF {
+		d := WAFDirectives(s.ID, *waf)
+		if o.Policy != nil && len(o.Policy.WAFExtra) > 0 {
+			d += strings.Join(o.Policy.WAFExtra, "\n") + "\n"
+		}
+		r = append(r, obj{"handle": []any{obj{"handler": "waf", "load_owasp_crs": true, "directives": d}}})
 	}
 	// 2. response headers (and HSTS) apply to everything below, including errors
 	resp := headerOps(o.RespHeaders)

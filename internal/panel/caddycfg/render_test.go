@@ -464,3 +464,30 @@ func TestCustomCertOnlyForItsSite(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderPolicy(t *testing.T) {
+	s := site(1, "vault.example.com", Target{Type: "address", Upstreams: []string{"127.0.0.1:8080"}})
+	s.Options.Policy = &Policy{
+		Allow:   [][]string{{"1.2.0.0/16", "192.168.0.0/16"}, {"192.168.0.0/16"}},
+		Deny:    []string{"203.0.113.0/24"},
+		DenyUA:  "(?i)sqlmap|nikto",
+		Paths:   []PathAllow{{Path: "/admin", Allow: []string{"192.168.0.0/16"}}},
+		Clients: []ClientMatch{{Header: "Bitwarden-Client-Name", Pattern: "^(?i)(mobile|desktop)$"}, {Browser: true, NotUA: "(?i)curl/"}},
+		Rate:    &RateLimit{Requests: 50, Window: 10},
+	}
+	b, err := Render([]Site{s}, Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	json.Compact(&buf, b)
+	out := buf.String()
+	for _, want := range []string{`"203.0.113.0/24"`, `"1.2.0.0/16"`, `sqlmap|nikto`, `"/admin/*"`, `Bitwarden-Client-Name`, `(?i)mozilla/`, `"max_events":50`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Count(out, `"not":[{"client_ip"`) < 3 {
+		t.Error("each allow layer and the path rule refuse addresses outside them")
+	}
+}

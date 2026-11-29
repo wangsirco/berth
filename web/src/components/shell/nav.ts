@@ -29,6 +29,7 @@ export const GROUPS: NavGroup[] = [
     { key: 'remote', path: 'remote', perm: 'remote.use' },
   ] },
   { key: 'protect', items: [
+    { key: 'security', path: 'security', perm: 'network.view' },
     { key: 'backup', path: 'backup', perm: 'backup.view' },
     { key: 'monitor', path: 'monitor' },
     { key: 'audit', path: 'audit', perm: 'audit.view' },

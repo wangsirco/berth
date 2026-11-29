@@ -1,7 +1,7 @@
 package panel
 
 // LAN or internet: a link (to Wharf, or between panels) uses one pair of names, chosen when
-// pairing — the LAN names (mini.lan ⇄ wharf.lan) or the public ones. It does not wander to
+// pairing — the LAN names (server.lan ⇄ wharf.lan) or the public ones. It does not wander to
 // the other pair when one fails; the card says which name does not answer, and the person
 // can switch (no pairing again, the tokens stay).
 

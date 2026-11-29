@@ -219,3 +219,30 @@ export function SiteReport({ size }: { size: Size }) {
     </WCard>
   )
 }
+
+// ---- 安全：今天挡了多少、谁在被盯着、有没有攻击 ----
+export function SecurityWidget({ size }: { size: Size }) {
+  const t = useT()
+  const { host } = useHost()
+  const { user } = useAuth()
+  const d = useApi<{ refused: number; malicious: number; suspicious: number; newcomers: number; attack: { state: string; name?: string }[]; top: { ip: string; score: number; country: string }[] }>(can(user, 'network.view') ? `/api/v1/hosts/${host}/security/overview` : null, [host])
+  useInterval(() => void d.reload(), 60000)
+  if (!can(user, 'network.view')) return null
+  const s = d.data
+  const attack = (s?.attack ?? []).find((x) => x.state === 'attack')
+  return (
+    <WCard title={t('home.w.security')} to={hostPath(host, 'security')}>
+      {attack && <p className="mb-2 rounded-lg bg-bad/10 px-2.5 py-1.5 text-[12.5px] font-semibold text-bad">{t('secu.under_attack', { name: attack.name ?? '' })}</p>}
+      <div className="grid grid-cols-3 gap-2">
+        <div><div className="text-[11.5px] text-mute">{t('secu.refused')}</div><div className="num text-[18px] font-semibold">{s ? s.refused.toLocaleString() : '—'}</div></div>
+        <div><div className="text-[11.5px] text-mute">{t('secu.flagged')}</div><div className={cx('num text-[18px] font-semibold', s && s.malicious + s.suspicious > 0 && 'text-warn')}>{s ? s.malicious + s.suspicious : '—'}</div></div>
+        <div><div className="text-[11.5px] text-mute">{t('secu.newcomers')}</div><div className="num text-[18px] font-semibold">{s ? s.newcomers : '—'}</div></div>
+      </div>
+      {size === 'm' && s && s.top.length > 0 && (
+        <div className="mt-2 space-y-1 border-t border-line pt-2 text-[12.5px]">
+          {s.top.slice(0, 3).map((x) => <div key={x.ip} className="num flex gap-2"><span className={cx('w-8 font-semibold', x.score >= 70 ? 'text-bad' : 'text-warn')}>{x.score}</span><span className="flex-1 truncate">{x.ip}</span><span className="text-mute">{x.country}</span></div>)}
+        </div>
+      )}
+    </WCard>
+  )
+}

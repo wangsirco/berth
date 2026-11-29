@@ -22,7 +22,7 @@ import (
 
 // Passkeys (WebAuthn). Credentials are discoverable (no username needed) and bound to
 // the host name they were created on. Browsers refuse passkeys on bare IP addresses,
-// so the panel must be opened by a name (mini.lan, a Tailscale name, ...).
+// so the panel must be opened by a name (server.lan, a Tailscale name, ...).
 
 type pkUser struct {
 	u     *User

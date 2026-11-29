@@ -27,6 +27,32 @@ func (m *Minute) Merge(o *Minute) {
 		}
 	}
 	m.Countries = addMap(m.Countries, o.Countries)
+	for ip, x := range o.Sources {
+		if m.Sources == nil {
+			m.Sources = map[string]*Source{}
+		}
+		y := m.Sources[ip]
+		if y == nil {
+			y = &Source{}
+			m.Sources[ip] = y
+		}
+		y.Req += x.Req
+		y.Err += x.Err
+		y.Denied += x.Denied
+		y.Scans += x.Scans
+		y.AuthFail += x.AuthFail
+		if x.Kind != "" {
+			y.Kind = x.Kind
+		}
+		if x.Client != "" {
+			y.Client = x.Client
+		}
+		if x.Country != "" {
+			y.Country = x.Country
+		}
+		y.Cloud = y.Cloud || x.Cloud
+	}
+	trimSources(m.Sources, maxSources)
 	m.Paths = Top(addMap(m.Paths, o.Paths), 200)
 	m.Refs = Top(addMap(m.Refs, o.Refs), 200)
 	m.ScanPaths = Top(addMap(m.ScanPaths, o.ScanPaths), 100)

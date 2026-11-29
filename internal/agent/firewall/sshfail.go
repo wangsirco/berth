@@ -144,6 +144,8 @@ func EnsureTable(ctx context.Context) error {
 	if out, err := runStdin(ctx, Render(nil, nil), "nft", "-f", "-"); err != nil {
 		return &nftError{out}
 	}
+	loadReputation(ctx)
+	syncListening(ctx)
 	return nil
 }
 

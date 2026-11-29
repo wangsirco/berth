@@ -832,7 +832,7 @@ await spec('native-app-ui', async () => {
   // the store as a person uses it: card → wizard (all steps) → app page → uninstall wizard
   const on = (cmd) => sh('ssh', [HOST, cmd])
   try {
-    await page.goto(`${BASE}/local/containers/templates`)
+    await page.goto(`${BASE}/local/store`)
     await page.waitForSelector('[data-store-app=vaultwarden]', { timeout: 15000 })
     await page.screenshot({ path: OUT + 'store.png' })
     await click('::-p-xpath(//*[@data-store-app="vaultwarden"]//button[normalize-space(.)="安装"])')
@@ -872,7 +872,7 @@ await spec('native-app-ui', async () => {
     for (let i = 0; i < 30 && on('test -e /srv/apps/vaultwarden/app || echo gone') !== 'gone'; i++) await sleep(1000)
     assert(on('test -e /srv/apps/vaultwarden/app || echo gone') === 'gone' && on('test -d /srv/apps/vaultwarden/data && echo y') === 'y', 'uninstalled, data kept')
     // Docker templates moved under Docker
-    await page.goto(`${BASE}/local/containers/templates`)
+    await page.goto(`${BASE}/local/store`)
     await waitText('模板', 15000)
   } finally {
     on('systemctl disable --now berth-native-vaultwarden 2>/dev/null; rm -f /etc/systemd/system/berth-native-vaultwarden.service; systemctl daemon-reload; rm -rf /srv/apps/vaultwarden; userdel app-vaultwarden 2>/dev/null; true')
@@ -1115,6 +1115,91 @@ await spec('home', async () => {
   assert(!(await page.$('[data-widget=server]')), 'still removed after reload')
   await page.screenshot({ path: OUT + 'home-shortcuts.png', fullPage: true })
   await putHome(null)
+})
+
+await spec('security', async () => {
+  // three layers of rules on a real site through the website entry; the checks before saving;
+  // the password-manager preset; visitors scored from the access log; the pages
+  const onHost = (cmd) => sh('ssh', [HOST, cmd])
+  const D = 'sec-e2e.berth.test'
+  const curl = (path, hdr = '') => onHost(`curl -sk -o /dev/null -w "%{http_code}" --resolve ${D}:443:127.0.0.1 ${hdr} https://${D}${path} || true`)
+  onHost(`mkdir -p /srv/berth/caddy/sites/${D}/admin && echo hi > /srv/berth/caddy/sites/${D}/index.html && echo adm > /srv/berth/caddy/sites/${D}/admin/index.html; [ -f /srv/berth/caddy/logs/${D}.log ] && : > /srv/berth/caddy/logs/${D}.log; true`)
+  const site = await change('site.create', { domains: [D], tls: { mode: 'internal' }, target: { type: 'static' } })
+  assert(site.status === 'done', 'site: ' + JSON.stringify(site.result ?? site))
+  const obj = 'site:' + site.result.id
+  const ids = []
+  const rule = async (r) => { const c = await change('sec.rule.set', r); assert(c.status === 'done', 'rule: ' + JSON.stringify(c.error ?? c)); ids.push(c.result.id); return c.result.id }
+  try {
+    let code = ''
+    for (let i = 0; i < 15 && code !== '200'; i++) { code = curl('/'); if (code !== '200') await sleep(1000) }
+    assert(code === '200', 'site answers: ' + code)
+    // a tag with a rule: only the LAN and one test network (localhost is LAN, so it passes)
+    assert((await change('sec.tag.set', { name: 'e2e-private' })).status === 'done', 'tag')
+    assert((await change('sec.object.set', { object: obj, tags: ['e2e-private'], sensitivity: 'private' })).status === 'done', 'object tags')
+    await rule({ scope: 'tag', target: 'e2e-private', kind: 'source', spec: { allow: ['lan', '203.0.113.0/24'] } })
+    for (let i = 0; i < 10 && curl('/') !== '200'; i++) await sleep(1000)
+    assert(curl('/') === '200', 'LAN passes the tag rule')
+    // an object rule that shares nothing with the tag rule is refused before saving
+    const nobody = await change('sec.rule.set', { scope: 'object', target: obj, kind: 'source', spec: { allow: ['country:US'] } })
+    assert(JSON.stringify(nobody).includes('sec.nobody'), 'nobody-can-enter refused: ' + JSON.stringify(nobody).slice(0, 200))
+    // a path only from elsewhere: /admin refused, the rest still fine
+    await rule({ scope: 'object', target: obj, kind: 'path', spec: { path: '/admin', allow: ['203.0.113.0/24'] } })
+    for (let i = 0; i < 10 && curl('/admin/') !== '403'; i++) await sleep(1000)
+    assert(curl('/admin/') === '403' && curl('/') === '200', 'path rule')
+    // only Bitwarden apps (and browsers): curl refused, the app's header passes
+    await rule({ scope: 'object', target: obj, kind: 'client', spec: { clients: ['bitwarden', 'browser'], bw_names: ['mobile', 'desktop'] } })
+    for (let i = 0; i < 10 && curl('/') !== '403'; i++) await sleep(1000)
+    assert(curl('/') === '403', 'curl is not an accepted client')
+    assert(curl('/', '-H "Bitwarden-Client-Name: mobile"') === '200', 'the mobile app passes')
+    assert(curl('/', '-H "Bitwarden-Client-Name: cli"') === '403', 'the CLI was not chosen')
+    assert(curl('/', '-A "Mozilla/5.0 (Macintosh) Safari/605"') === '200', 'a browser passes')
+    // a machine rule that would lock this browser out of the panel is refused
+    const self = await change('sec.rule.set', { scope: 'machine', kind: 'source', spec: { allow: ['198.51.100.0/24'] } })
+    assert(JSON.stringify(self).includes('sec.self_locked_panel') || JSON.stringify(self).includes('sec.nobody'), 'self lock-out refused: ' + JSON.stringify(self).slice(0, 200))
+    // scanners are scored from the access log (localhost is never acted on, but scored and shown)
+    for (let i = 0; i < 6; i++) curl('/.env', '-A "sqlmap/1.7" -H "Bitwarden-Client-Name: mobile"')
+    // (through the containerised entry the visitor is the Docker bridge address: a private one)
+    let src
+    for (let i = 0; i < 150 && !(src && src.score >= 40); i++) {
+      src = (await api(`/api/v1/hosts/local/security/sources?object=${obj}`)).body.items.sort((a, b) => b.score - a.score)[0]
+      if (!(src && src.score >= 40)) await sleep(2000)
+    }
+    assert(src && src.score >= 40 && src.reasons.some((r) => r.code === 'scanner') && src.level === '', 'scored, never acted on for a private address: ' + JSON.stringify(src ?? null).slice(0, 300))
+    // the password-manager preset replaces nothing written by hand and adds the three locks
+    const pr = await change('sec.preset.apply', { object: obj, preset: 'password_manager', countries: ['NZ'] })
+    assert(pr.status === 'done', 'preset: ' + JSON.stringify(pr.error ?? pr))
+    const pol = (await api('/api/v1/hosts/local/security/policy')).body
+    const mine = pol.rules.filter((r) => r.target === obj)
+    assert(mine.filter((r) => (r.origin || '').startsWith('preset:')).length === 5 && mine.some((r) => !r.origin), 'preset rules added, own rules kept')
+    // the pages
+    await page.goto(`${BASE}/local/security?tab=rules`)
+    await page.waitForSelector(`[data-sec-object="${obj}"]`, { timeout: 15000 })
+    await page.screenshot({ path: OUT + 'security-rules.png', fullPage: true })
+    await page.goto(`${BASE}/local/security?tab=overview`)
+    await page.waitForSelector('[data-security-overview]', { timeout: 15000 })
+    await sleep(1500)
+    await page.screenshot({ path: OUT + 'security-overview.png', fullPage: true })
+    await page.goto(`${BASE}/local/security?tab=sources`)
+    await page.waitForSelector(`[data-source="${src.ip}"]`, { timeout: 15000 })
+    await click(`[data-source="${src.ip}"]`)
+    await page.waitForSelector('[data-source-drawer]')
+    await page.screenshot({ path: OUT + 'security-source.png' })
+    await page.keyboard.press('Escape')
+    await page.goto(`${BASE}/local/security?tab=library`)
+    await waitText('Spamhaus DROP', 15000)
+    await page.screenshot({ path: OUT + 'security-library.png', fullPage: true })
+    // undo the preset: the hand-written rules stay, the preset ones go
+    const undo = await post(`/api/v1/changes/${pr.id}/revert`, {})
+    assert(undo.status === 200, 'preset undo')
+    for (let i = 0; i < 20; i++) { if ((await api(`/api/v1/changes/${undo.body.id}`)).body.status === 'done') break; await sleep(500) }
+    const after = (await api('/api/v1/hosts/local/security/policy')).body.rules.filter((r) => r.target === obj)
+    assert(after.every((r) => !(r.origin || '').startsWith('preset:')), 'preset rules removed by undo')
+  } finally {
+    for (const r of (await api('/api/v1/hosts/local/security/policy')).body.rules) await change('sec.rule.delete', { id: r.id })
+    await change('sec.tag.delete', { name: 'e2e-private' })
+    await change('site.delete', { id: site.result.id })
+    onHost(`rm -rf /srv/berth/caddy/sites/${D}; [ -f /srv/berth/caddy/logs/${D}.log ] && : > /srv/berth/caddy/logs/${D}.log; true`)
+  }
 })
 
 await spec('tour', async () => {

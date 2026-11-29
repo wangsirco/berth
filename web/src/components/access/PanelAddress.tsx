@@ -27,7 +27,7 @@ export function PanelAddress({ lan, pub, savedPub, onChange, publicOnly }: { lan
   return (
     <>
       {!publicOnly && <Field label={t('addr.lan')} hint={t('addr.lan_hint')}>
-        <Input className="num" value={lan} onChange={(e) => onChange('panel.lan_host', e.target.value.trim())} placeholder={check.data?.lan_ip ? `${check.data.lan_ip} / mini.lan` : 'mini.lan'} />
+        <Input className="num" value={lan} onChange={(e) => onChange('panel.lan_host', e.target.value.trim())} placeholder={check.data?.lan_ip ? `${check.data.lan_ip} / server.lan` : 'server.lan'} />
       </Field>}
       <Field label={publicOnly ? t('access.public_set') : t('addr.public')} hint={t('addr.public_hint')}>
         <Input className="num" value={pub} onChange={(e) => onChange('panel.public_host', e.target.value.trim())} placeholder={check.data?.public_ip ? `${check.data.public_ip} / panel.example.com` : 'panel.example.com'} />

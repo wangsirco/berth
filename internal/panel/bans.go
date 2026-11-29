@@ -244,9 +244,19 @@ func (a *App) securityLoop(ctx context.Context) {
 			a.judge(c, h)
 			if tick%4 == 0 { // every minute: rollbacks and reboots drop the set's contents
 				a.pushBans(c, h)
+				a.addSignals(h)
+				a.collectPortScans(c, h)
+				a.judgeSources(c, h)
+				a.watchAttacks(c, h)
+				a.releaseHeld(h)
+				a.sendReports(h)
+			}
+			if tick%240 == 2 {
+				a.learnAll(h)
 			}
 		}
 		if tick%240 == 0 {
+			a.decaySources()
 			a.db.Exec(`DELETE FROM auth_failures WHERE ts < ?`, time.Now().Add(-48*time.Hour).Unix())
 			a.pruneWAF()
 			a.db.Exec(`DELETE FROM wharf_nonces WHERE seen_at < ?`, time.Now().Add(-10*time.Minute).Unix())

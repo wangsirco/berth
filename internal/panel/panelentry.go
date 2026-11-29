@@ -1,7 +1,7 @@
 package panel
 
 // The panel on 443, by name: the edge (Caddy, already on 443 for the sites) routes the
-// panel's own names to the panel, so https://mini.lan opens it without a port. The LAN names
+// panel's own names to the panel, so https://server.lan opens it without a port. The LAN names
 // carry a certificate from the panel's own CA (the one devices already trust); public names
 // get theirs from ACME like any site. The panel keeps listening on its port as the fallback.
 

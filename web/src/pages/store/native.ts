@@ -16,6 +16,7 @@ export interface Manifest {
   import?: { where: 'browser' | 'server'; formats: string[] }
   third_party?: boolean
   packages?: { dnf?: string[]; apt?: string[] }
+  security?: { preset?: string; clients?: string[]; private_paths?: string[]; login_path?: string }
 }
 
 export interface Grant { key: string; path: string; write: boolean }

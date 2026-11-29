@@ -145,6 +145,36 @@ type Options struct {
 	WAF         *WAF        `json:"waf,omitempty"`
 	RateLimit   *RateLimit  `json:"rate_limit,omitempty"`
 	Hotlink     *Hotlink    `json:"hotlink,omitempty"`
+	// Policy: the security rules from the machine, tag and object layers, combined and
+	// resolved by the panel just before rendering (never stored with the site)
+	Policy *Policy `json:"-"`
+}
+
+// Policy is the combined security rules of one site, ready to render. Every list in
+// Allow must match (the layers stack); Deny refuses outright.
+type Policy struct {
+	Allow    [][]string    // address ranges per layer
+	Deny     []string      // address ranges
+	Clients  []ClientMatch // nil: any client; else at least one must match
+	DenyUA   string        // User-Agent pattern of refused program kinds
+	Paths    []PathAllow   // these paths only from these ranges
+	Rate     *RateLimit    // replaces the site's own when the site has none
+	WAF      *WAF          // the same
+	WAFExtra []string      // extra Coraza directives (rules built in the panel)
+}
+
+// ClientMatch: a client recognised by one request header matching a pattern. Browser
+// means "a browser that is not a known program" (User-Agent based).
+type ClientMatch struct {
+	Header  string
+	Pattern string
+	Browser bool
+	NotUA   string // with Browser: the pattern of known programs
+}
+
+type PathAllow struct {
+	Path  string
+	Allow []string
 }
 
 // Hotlink (防盗链): files of these types may only be embedded by the site itself and the

@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { get, put } from './api'
 
-export type WidgetType = 'todo' | 'shortcuts' | 'load' | 'traffic' | 'health' | 'site_report' | 'summary' | 'apps' | 'server' | 'memory' | 'sites' | 'ai'
+export type WidgetType = 'todo' | 'shortcuts' | 'load' | 'traffic' | 'health' | 'security' | 'site_report' | 'summary' | 'apps' | 'server' | 'memory' | 'sites' | 'ai'
 export type Size = 's' | 'm' | 'l'
 export interface Widget { id: string; type: WidgetType; size: Size }
 export interface Star { path: string } // the page after /<host>/, with its query (files?path=/srv)
@@ -18,6 +18,7 @@ export const WIDGETS: Record<WidgetType, Size[]> = {
   load: ['s', 'm'],
   traffic: ['s'],
   health: ['s'],
+  security: ['s', 'm'],
   site_report: ['m', 'l'],
   summary: ['m', 'l'],
   apps: ['m', 'l'],
@@ -32,7 +33,7 @@ const w = (type: WidgetType, size: Size): Widget => ({ id: type, type, size })
 // a calm start: what needs doing (and what an AI assistant is doing — empty when none is), the shortcuts, the load and the sites at a glance — no wall of cards
 export const defaultLayout = (): HomeLayout => ({
   v: 1,
-  widgets: [w('todo', 'l'), w('ai', 'l'), w('shortcuts', 'l'), w('load', 'm'), w('site_report', 'm'), w('traffic', 's'), w('health', 's'), w('apps', 'm'), w('server', 'm')],
+  widgets: [w('todo', 'l'), w('ai', 'l'), w('shortcuts', 'l'), w('load', 'm'), w('site_report', 'm'), w('security', 'm'), w('traffic', 's'), w('health', 's'), w('apps', 'm'), w('server', 'm')],
   stars: [],
   links: [],
 })

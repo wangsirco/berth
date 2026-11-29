@@ -163,7 +163,7 @@ func (a *App) clientIP(r *http.Request) string {
 
 func (a *App) allowed(r *http.Request) bool {
 	if a.isPublic() || a.viaTunnel(r) {
-		return true
+		return a.secPanelAllowed(r)
 	}
 	ip := net.ParseIP(a.clientIP(r))
 	if ip == nil {
@@ -171,7 +171,7 @@ func (a *App) allowed(r *http.Request) bool {
 	}
 	for _, n := range a.allowNets() {
 		if n.Contains(ip) {
-			return true
+			return a.secPanelAllowed(r)
 		}
 	}
 	return false
@@ -192,6 +192,7 @@ func (a *App) Start(ctx context.Context) {
 	go a.alertLoop(ctx)
 	go a.uptimeLoop(ctx)
 	go a.securityLoop(ctx)
+	go a.secFeedsLoop(ctx)
 	go a.trafficLoop(ctx)
 	go a.flowsLoop(ctx)
 	go func() { // hosts may have been reinstalled since the registry was set up

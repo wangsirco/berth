@@ -63,7 +63,9 @@ func (a *App) collectStats(ctx context.Context, host string) error {
 		return err
 	}
 	defer tx.Rollback()
+	ids := a.siteIDsByKey(host)
 	for _, m := range b.Minutes {
+		a.ingestSources(tx, host, ids, m) // who came (security); takes the per-address part off
 		if err := mergeStat(tx, "site_stats_min", host, m.Site, m.TS, m, false); err != nil {
 			return err
 		}

@@ -39,6 +39,7 @@ const Databases = lazy(() => import('./pages/db/DatabasesPage'))
 const Backup = lazy(() => import('./pages/backup/BackupPage'))
 const Monitor = lazy(() => import('./pages/monitor/MonitorPage'))
 const Network = lazy(() => import('./pages/network/NetworkPage'))
+const Security = lazy(() => import('./pages/security/SecurityPage'))
 const Vms = lazy(() => import('./pages/vms/VmsPage'))
 const Dev = lazy(() => import('./pages/dev/DevPage'))
 const Remote = lazy(() => import('./pages/remote/RemotePage'))
@@ -95,6 +96,7 @@ export default function App() {
           <Route path="backup/*" element={<Backup />} />
           <Route path="monitor" element={<Monitor />} />
           <Route path="network" element={<Network />} />
+          <Route path="security" element={<Security />} />
           <Route path="vms" element={<Vms />} />
           <Route path="dev" element={<Dev />} />
           <Route path="remote" element={<Remote />} />

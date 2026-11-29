@@ -5,6 +5,7 @@ package accesslog
 
 import (
 	"encoding/json"
+	"github.com/wangsirco/berth/internal/clientsig"
 	"net"
 	"net/url"
 	"regexp"
@@ -51,6 +52,9 @@ type Minute struct {
 	Slow      []Slow           `json:"slow,omitempty"`
 	Uniq      int64            `json:"uniq"`
 	HLL       []byte           `json:"hll,omitempty"` // packed registers, for merging into hours
+	// Sources: what each visitor address did this minute (the busiest ones, see maxSources),
+	// for the security view: who came, with which client, and whether they probed or failed
+	Sources map[string]*Source `json:"sources,omitempty"`
 
 	hll      *HLL
 	hllHuman *HLL
@@ -117,6 +121,25 @@ type entry struct {
 	Status   int     `json:"status"`
 }
 
+// Source is one visitor address in one minute.
+type Source struct {
+	Req      int64  `json:"req"`
+	Err      int64  `json:"err,omitempty"`       // answers 400 and above
+	Denied   int64  `json:"denied,omitempty"`    // 403: refused by a rule, the WAF or the app
+	Scans    int64  `json:"scans,omitempty"`     // asked for paths only scanners ask for
+	AuthFail int64  `json:"auth_fail,omitempty"` // failed sign-ins on a known app's login endpoint
+	Kind     string `json:"kind,omitempty"`      // "" a person, else the program kind (see BotKind)
+	Client   string `json:"client,omitempty"`    // a recognised app client (see clientsig)
+	Country  string `json:"country,omitempty"`
+	Cloud    bool   `json:"cloud,omitempty"` // from a cloud or hosting network
+}
+
+// CloudCheck tells cloud and hosting addresses apart (set when the operator database is on).
+var CloudCheck func(net.IP) bool
+
+// maxSources: a flood of addresses keeps only the busiest per minute
+const maxSources = 300
+
 // Country maps an address to a two-letter code ("" unknown, "LAN" private).
 type Country func(ip net.IP) string
 
@@ -140,7 +163,19 @@ func (m *Minute) add(e *entry, country Country, seen *seenSet) {
 	ipStr := visitorIP(e)
 	ua := first(e.Request.Headers["User-Agent"])
 	m.hll.Add(ipStr + "|" + ua)
+	src := m.source(ipStr)
+	src.Req++
+	if e.Status >= 400 {
+		src.Err++
+	}
+	if e.Status == 403 {
+		src.Denied++
+	}
+	if c := clientsig.Classify(e.Request.Headers); c != "" {
+		src.Client = c
+	}
 	if k := BotKind(ua); k != "" {
+		src.Kind = k
 		m.Bots++
 		if m.BotKinds == nil {
 			m.BotKinds = map[string]int64{}
@@ -160,6 +195,10 @@ func (m *Minute) add(e *entry, country Country, seen *seenSet) {
 		if ip := net.ParseIP(ipStr); ip != nil {
 			if c := country(ip); c != "" {
 				m.Countries[c]++
+				src.Country = c
+			}
+			if CloudCheck != nil && src.Req == 1 {
+				src.Cloud = CloudCheck(ip)
 			}
 		}
 	}
@@ -170,7 +209,11 @@ func (m *Minute) add(e *entry, country Country, seen *seenSet) {
 	if len(path) > 200 {
 		path = path[:200]
 	}
+	if _, ok := clientsig.LoginPaths[path]; ok && e.Status >= 400 && e.Status < 500 && e.Status != 404 {
+		src.AuthFail++
+	}
 	if IsScan(path, e.Status) {
+		src.Scans++
 		m.Scans++
 		m.ScanPaths[path]++
 	} else {
@@ -194,6 +237,41 @@ func (m *Minute) add(e *entry, country Country, seen *seenSet) {
 	}
 	if len(m.ScanPaths) > 500 {
 		m.ScanPaths = Top(m.ScanPaths, 100)
+	}
+}
+
+// source returns the entry for this address, making room when the minute is full.
+func (m *Minute) source(ip string) *Source {
+	if m.Sources == nil {
+		m.Sources = map[string]*Source{}
+	}
+	if s := m.Sources[ip]; s != nil {
+		return s
+	}
+	if len(m.Sources) >= maxSources {
+		trimSources(m.Sources, maxSources*2/3)
+	}
+	s := &Source{}
+	m.Sources[ip] = s
+	return s
+}
+
+// trimSources keeps the n addresses with the most requests.
+func trimSources(m map[string]*Source, n int) {
+	if len(m) <= n {
+		return
+	}
+	type kv struct {
+		k string
+		v int64
+	}
+	l := make([]kv, 0, len(m))
+	for k, s := range m {
+		l = append(l, kv{k, s.Req + 100*(s.Scans+s.AuthFail+s.Denied)}) // keep the suspicious ones
+	}
+	sort.Slice(l, func(i, j int) bool { return l[i].v > l[j].v || (l[i].v == l[j].v && l[i].k < l[j].k) })
+	for _, x := range l[n:] {
+		delete(m, x.k)
 	}
 }
 

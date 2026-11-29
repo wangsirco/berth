@@ -1,6 +1,6 @@
 import {
   Activity, ArchiveRestore, Gauge, Share2, CloudDownload, ChevronDown, ListChecks, PanelLeftClose, PanelLeftOpen, AtSign, CalendarClock, Cloud, Rocket, Bell, Boxes, ChevronsUpDown, Code2, Database, Folder, GitBranch, Globe, House, KeyRound, LogOut, Monitor, MonitorSmartphone,
-  Link2, Moon, Plus, Puzzle, ScrollText, Search, Server, ServerCog, Settings, ShieldCheck, Sparkles, SquareTerminal, Store, Sun, UserRound, Users, Waypoints, type LucideIcon,
+  Link2, Moon, Plus, Puzzle, ScrollText, Search, Server, ServerCog, Settings, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, Store, Sun, UserRound, Users, Waypoints, type LucideIcon,
 } from 'lucide-react'
 import { WharfMark } from '@/components/brand/WharfMark'
 import { TaskButton } from './TaskButton'
@@ -23,7 +23,7 @@ import { navGroups } from './nav'
 
 export const ICONS: Record<string, LucideIcon> = {
   overview: House, sites: Globe, projects: Rocket, domains: AtSign, containers: Boxes, store: Store, vms: Monitor, db: Database, files: Folder,
-  pipeline: GitBranch, dev: Code2, remote: MonitorSmartphone, backup: ArchiveRestore, network: ShieldCheck, monitor: Bell,
+  pipeline: GitBranch, dev: Code2, remote: MonitorSmartphone, backup: ArchiveRestore, network: ShieldCheck, security: ShieldAlert, monitor: Bell,
   audit: ScrollText, system: Server, resources: Gauge, shares: Share2, downloads: CloudDownload, hosts: ServerCog, links: Link2, extensions: Puzzle, plugins: Puzzle, cron: CalendarClock, cloudflare: Cloud, proxy: Waypoints, wharf: WharfMark as unknown as LucideIcon, users: Users, tokens: KeyRound, settings: Settings,
 }
 

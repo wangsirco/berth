@@ -109,6 +109,15 @@ type Manifest struct {
 		DNF []string `yaml:"dnf" json:"dnf,omitempty"`
 		APT []string `yaml:"apt" json:"apt,omitempty"`
 	} `yaml:"packages" json:"packages"`
+	// Security: how the app should be protected once it has an address — the preset the
+	// install wizard offers (see panel/secpresets.go), its official clients, paths only the
+	// LAN should reach, and its sign-in endpoint (failed sign-ins count against a visitor)
+	Security struct {
+		Preset       string   `yaml:"preset" json:"preset,omitempty"`
+		Clients      []string `yaml:"clients" json:"clients,omitempty"`
+		PrivatePaths []string `yaml:"private_paths" json:"private_paths,omitempty"`
+		LoginPath    string   `yaml:"login_path" json:"login_path,omitempty"`
+	} `yaml:"security" json:"security"`
 	ThirdParty bool `yaml:"-" json:"third_party,omitempty"`
 }
 

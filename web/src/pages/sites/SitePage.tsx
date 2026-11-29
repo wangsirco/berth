@@ -19,6 +19,7 @@ import { NewSiteDialog } from './NewSiteDialog'
 import { PhpSite } from './PhpSite'
 import { SiteLog, SiteProtect } from './SiteExtras'
 import { StatsView } from './StatsView'
+import { ObjectSecurity } from '../security/Rules'
 import { siteName, targetText, type Site } from './types'
 
 interface Detail { site: Site; relations: { from: { type: string; id: string }; to: { type: string; id: string; name?: string }; kind: string }[] }
@@ -106,7 +107,7 @@ export function SitePage({ id, onChanged }: { id: number; onChanged: () => void 
             {viaTunnel && <p className="px-4 py-3 text-[12.5px] text-mute">{t('sitep.tunnel_tls')}</p>}
           </Box>}
           {sec === 'php' && <Box title="PHP"><PhpSite s={s} /></Box>}
-          {sec === 'protect' && <Box title={t('sitep.s_protect')}><SiteProtect s={s} onDone={done} /></Box>}
+          {sec === 'protect' && <><ObjectSecurity object={'site:' + id} name={siteName(s)} /><Box title={t('sitep.s_protect')}><SiteProtect s={s} onDone={done} /></Box></>}
           {sec === 'stats' && <Box title={t('sitep.s_stats')}><StatsView host={host} siteId={id} /></Box>}
           {sec === 'log' && <Box title={t('sitep.s_log')}><SiteLog id={id} /></Box>}
           {sec === 'diag' && <Box title={t('sitep.s_diag')}><DiagnoseView host={host} siteId={id} /></Box>}

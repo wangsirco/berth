@@ -142,7 +142,7 @@ export function PanelTunnel({ check, entry, onChanged }: { check: AccessCheck; e
   )
 }
 
-// AddPasskeyThere: Passkeys belong to a name — the ones on mini.lan do not sign in on the
+// AddPasskeyThere: Passkeys belong to a name — the ones on server.lan do not sign in on the
 // public name. Go there signed in (a one-time link) and add one, before it is needed outside.
 export function AddPasskeyThere({ host, others }: { host: string; others: string[] }) {
   const t = useT()

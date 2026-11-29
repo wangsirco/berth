@@ -2,40 +2,16 @@ package accesslog
 
 import (
 	"encoding/gob"
+	"github.com/wangsirco/berth/internal/clientsig"
 	"hash/fnv"
 	"net"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 )
 
-// Who is behind a request: a person in a browser, or which kind of program.
-var botKinds = []struct {
-	kind string
-	re   *regexp.Regexp
-}{
-	{"ai", regexp.MustCompile(`(?i)gptbot|chatgpt-user|oai-searchbot|claudebot|claude-web|anthropic|ccbot|perplexity|bytespider|amazonbot|google-extended|meta-externalagent|cohere-ai|diffbot|youbot|timpibot|imagesiftbot`)},
-	{"search", regexp.MustCompile(`(?i)googlebot|google-inspectiontool|bingbot|baiduspider|yandex|duckduckbot|sogou|360spider|applebot|petalbot|seznambot|naver|daum|qwantify|mojeek`)},
-	{"social", regexp.MustCompile(`(?i)facebookexternalhit|facebot|twitterbot|slackbot|discordbot|telegrambot|whatsapp|linkedinbot|pinterest|redditbot|skypeuripreview|wechat|line/`)},
-	{"monitor", regexp.MustCompile(`(?i)uptime|pingdom|statuscake|monitor|healthcheck|kuma|site24x7|newrelic|datadog|better ?stack`)},
-	{"scanner", regexp.MustCompile(`(?i)zgrab|masscan|nmap|scanner|nuclei|sqlmap|nikto|censys|shodan|expanse|internet-measurement|wpscan`)},
-	{"tool", regexp.MustCompile(`(?i)curl/|wget/|python-requests|python-urllib|aiohttp|go-http-client|httpclient|axios|node-fetch|undici|okhttp|java/|libwww|postman|httpie|scrapy|headlesschrome|phantomjs`)},
-	{"other", regexp.MustCompile(`(?i)bot|crawl|spider|slurp|fetch|preview`)},
-}
-
 // BotKind: "" for a person, else ai, search, social, monitor, scanner, tool or other.
-func BotKind(ua string) string {
-	if strings.TrimSpace(ua) == "" {
-		return "other"
-	}
-	for _, b := range botKinds {
-		if b.re.MatchString(ua) {
-			return b.kind
-		}
-	}
-	return ""
-}
+func BotKind(ua string) string { return clientsig.BotKind(ua) }
 
 // visitorIP: the visitor's address. Caddy resolves client_ip through trusted proxies; for
 // older lines (or before the edge trusted cloudflared) a private client_ip with a

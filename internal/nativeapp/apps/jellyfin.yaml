@@ -96,3 +96,6 @@ actions:
     path: /web/#/dashboard
 packages:                    # .NET needs OpenSSL 3; Fedora 45 moved to OpenSSL 4 and ships 3 as a compatibility library
   dnf: [openssl3-libs]
+security:                    # Jellyfin apps and browsers only; optionally limited to chosen places
+  preset: media_server
+  clients: [jellyfin]

@@ -114,7 +114,7 @@ export function ConnectDialog({ path, onClose, onShareLink, onInbox }: { path: s
             <Field label={t('conn.dav_account')}><Input value={dv.user} onChange={(e) => setDv({ ...dv, user: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '') })} /></Field>
             <Field label={t('conn.password')} hint={t('conn.password_hint')}><Input type="password" value={dv.password} onChange={(e) => setDv({ ...dv, password: e.target.value })} autoComplete="new-password" /></Field>
           </div>
-          <Field label={t('conn.dav_domain')} hint={t('conn.dav_domain_hint')}><Input className="num" placeholder={'dav.' + (s.lan_name || 'mini.lan')} value={dv.domain} onChange={(e) => setDv({ ...dv, domain: e.target.value })} /></Field>
+          <Field label={t('conn.dav_domain')} hint={t('conn.dav_domain_hint')}><Input className="num" placeholder={'dav.' + (s.lan_name || 'server.lan')} value={dv.domain} onChange={(e) => setDv({ ...dv, domain: e.target.value })} /></Field>
           <Switch checked={dv.write} onChange={(v) => setDv({ ...dv, write: v })} label={t('conn.can_write')} />
           <Button variant="primary" disabled={!dv.user || dv.password.length < 8} onClick={dav}>{t('conn.dav_start')}</Button>
         </div>)}

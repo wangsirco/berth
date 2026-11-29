@@ -1,7 +1,7 @@
 import { CloudflareWelcome, TokenDialog } from '../cloudflare/Welcome'
 import { useEffect, useState } from 'react'
 import { useChange } from '@/components/change/ChangeDialog'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { hostPath, useHost } from '@/components/shell/host'
 import { Button } from '@/components/ui/Button'
 import { Dialog, Drawer } from '@/components/ui/Dialog'
@@ -41,7 +41,7 @@ export default function NetworkPage() {
       {fw.error && <Notice tone="bad">{fw.error.message}</Notice>}
       {!fw.data && !fw.error && (tab === 'rules' || tab === 'ports') && <div className="p-6 text-[13px] text-mute">{t('common.loading')}</div>}
       {fw.data && tab === 'rules' && <Rules fw={fw.data} />}
-      {fw.data && tab === 'ports' && <Ports fw={fw.data} />}
+      {fw.data && tab === 'ports' && <Ports fw={fw.data} onRules={() => { setTab('rules'); history.replaceState(null, '', '?tab=rules') }} />}
       {tab === 'bans' && <Bans />}
       {tab === 'waf' && <Waf />}
       {tab === 'access' && <Access />}
@@ -151,8 +151,9 @@ function RuleDialog({ rule, yourIP, onClose }: { rule?: Rule; yourIP: string; on
   )
 }
 
-function Ports({ fw }: { fw: Fw }) {
+function Ports({ fw, onRules }: { fw: Fw; onRules: () => void }) {
   const t = useT()
+  const { host } = useHost()
   const open = new Set(fw.state.open_ports ?? [])
   return (
     <Box title={t('network.ports')} count={fw.listening.length}>
@@ -166,6 +167,13 @@ function Ports({ fw }: { fw: Fw }) {
             <span className="num text-mute"> · {l.addr}</span>
           </div>
           {l.public ? <Pill tone="warn">{t('network.public')}</Pill> : <Pill>{t('network.local_only')}</Pill>}
+          {l.public && l.process === 'docker-proxy' && l.port !== 80 && l.port !== 443 && (
+            <span className="flex items-center gap-1.5" data-bypass-port={l.port}>
+              <Pill tone="bad">{t('secu.port_bypass')}</Pill>
+              <Link to={hostPath(host, 'sites?new=1')} className="text-[12px] text-acc hover:underline" title={t('secu.port_front_d')}>{t('secu.port_front')}</Link>
+              <button type="button" className="text-[12px] text-acc hover:underline" onClick={onRules}>{t('secu.port_limit')}</button>
+            </span>
+          )}
           {fw.state.firewalld && l.public && open.has(`${l.port}/${l.proto}`) && <Pill tone="acc">{t('network.fwd_open')}</Pill>}
         </Row>
       ))}
@@ -740,7 +748,7 @@ export function WharfPair({ berthFP, bare }: { berthFP: string; bare?: boolean }
         <div className="space-y-1.5" data-link-mode={mode}>
           <div className="font-semibold">{t('linkmode.ask')}</div>
           <Segmented value={mode} onChange={(m) => { setMode(m); setChain(null) }} options={[{ value: 'lan', label: t('linkmode.lan') }, { value: 'public', label: t('linkmode.public') }]} />
-          <p className="text-[12px] text-mute">{t(mode === 'lan' ? 'linkmode.lan_d' : 'linkmode.public_d', { lan: where.data?.lan_name || 'mini.lan', pub: where.data?.public_name || '—' })}</p>
+          <p className="text-[12px] text-mute">{t(mode === 'lan' ? 'linkmode.lan_d' : 'linkmode.public_d', { lan: where.data?.lan_name || 'server.lan', pub: where.data?.public_name || '—' })}</p>
           {mode === 'public' && where.data && !where.data.public_name && <Notice tone="warn">{t('wharf.no_public_name')}</Notice>}
         </div>
         <div className="flex gap-2"><Input className="num flex-1" value={u} onChange={(e) => setU(e.target.value.trim())} placeholder={mode === 'lan' ? 'https://wharf.lan:7080' : 'https://wharf.example.com'} /><Button disabled={!u} onClick={probe}>{t('wharf.check_cert')}</Button></div>

@@ -71,3 +71,8 @@ actions:
 import:
   where: browser             # end-to-end encrypted: imported in the browser, not on the server
   formats: [Bitwarden (json/csv), 1Password (1pux/csv), Chrome / Edge (csv), Firefox (csv), KeePass 2 (xml), LastPass (csv), Safari / Apple 密码 (csv)]
+security:                    # three locks once it has an address: Bitwarden apps only, chosen places only, /admin from the LAN
+  preset: password_manager
+  clients: [bitwarden]
+  private_paths: [/admin]
+  login_path: /identity/connect/token

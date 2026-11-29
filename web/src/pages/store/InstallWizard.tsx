@@ -4,9 +4,10 @@ import { useChange } from '@/components/change/ChangeDialog'
 import { Notice, Pill } from '@/components/ui/Box'
 import { Button } from '@/components/ui/Button'
 import { cx } from '@/components/ui/cx'
+import { TagInput } from '@/components/ui/TagInput'
 import { Dialog } from '@/components/ui/Dialog'
 import { Field, Input, Select } from '@/components/ui/Field'
-import { post } from '@/lib/api'
+import { get, post } from '@/lib/api'
 import { useApi } from '@/lib/hooks'
 import { useLocale, useT } from '@/lib/i18n'
 import { FOLDER_ORDER, tx, type Grant, type Manifest } from './native'
@@ -26,6 +27,14 @@ export function InstallWizard({ app, host, root, onClose, onDone }: { app: Manif
   const [port, setPort] = useState(String(app.port.default))
   const [grants, setGrants] = useState<Grant[]>((app.grants ?? []).filter((g) => g.required).map((g) => ({ key: g.key, path: '', write: g.write })))
   const [domain, setDomain] = useState('')
+  // who may reach it once it has an address (the app's protection preset)
+  const secPreset = app.security?.preset ?? ''
+  const home = useApi<{ home_country: string }>(secPreset ? '/api/v1/security/presets' : null)
+  const [countries, setCountries] = useState<string[] | null>(null)
+  const [ips, setIps] = useState<string[]>([])
+  const [cDraft, setCDraft] = useState('')
+  const [iDraft, setIDraft] = useState('')
+  const where = countries ?? (home.data?.home_country ? [home.data.home_country] : [])
   const critical = app.importance === 'critical'
   const [backup, setBackup] = useState(critical)
   const [parts, setParts] = useState<Record<string, boolean>>(() => Object.fromEntries(FOLDER_ORDER.filter((f) => app.folders[f]).map((f) => [f, app.folders[f].backup !== 'never' && (critical || app.folders[f].backup === 'required')])))
@@ -53,6 +62,11 @@ export function InstallWizard({ app, host, root, onClose, onDone }: { app: Manif
         const tls = /\.(lan|local|home\.arpa|internal)$/.test(domain.trim()) ? 'internal' : 'auto'
         await post(`/api/v1/hosts/${host}/changes/site.create`, { domains: [domain.trim().toLowerCase()], target: { type: 'address', upstreams: ['127.0.0.1:' + portN] }, tls: { mode: tls }, options: { hsts: true, compress: true } }).catch(() => null)
         await post(`/api/v1/hosts/${host}/changes/napp.set`, { id: app.id, url }).catch(() => null)
+        if (secPreset && (where.length || ips.length)) {
+          const sites = await get<{ items: { id: number; domains: string[] }[] }>(`/api/v1/hosts/${host}/sites`).catch(() => null)
+          const site = sites?.items.find((x) => x.domains.includes(domain.trim().toLowerCase()))
+          if (site) await post(`/api/v1/hosts/${host}/changes/sec.preset.apply`, { object: 'site:' + site.id, preset: secPreset, countries: where, ips, confirm_self: true }).catch(() => null)
+        }
       }
       if (backup && targetId) {
         const sources = FOLDER_ORDER.filter((f) => parts[f]).map((f) => ({ type: 'path', ref: dir + '/' + f }))
@@ -115,8 +129,17 @@ export function InstallWizard({ app, host, root, onClose, onDone }: { app: Manif
 
         {id === 'address' && <div className="space-y-2">
           <p>{t('nstore.address_intro')}</p>
-          <Field label={t('nstore.domain')} hint={t('nstore.domain_hint')}><Input className="num" placeholder={app.id.split('-')[0] + '.mini.lan'} value={domain} onChange={(e) => setDomain(e.target.value)} /></Field>
+          <Field label={t('nstore.domain')} hint={t('nstore.domain_hint')}><Input className="num" placeholder={app.id.split('-')[0] + '.server.lan'} value={domain} onChange={(e) => setDomain(e.target.value)} /></Field>
           {app.needs_https && !domain.trim() && <Notice tone="warn">{t('nstore.needs_https')}</Notice>}
+          {secPreset && domain.trim() && (
+            <div className="space-y-2 rounded-xl bg-soft p-3" data-install-security>
+              <b className="text-[13px]">{t('nstore.sec_title', { preset: t('secu.preset_' + secPreset) })}</b>
+              <p className="text-[12.5px] text-mute">{t('secu.presetd_' + secPreset)}</p>
+              <Field label={t('secu.countries_allowed')} hint={t('secu.countries_hint')}><TagInput value={where} onChange={(v) => setCountries(v.map((x) => x.toUpperCase()))} draft={cDraft} onDraft={setCDraft} placeholder="CN / NZ" ariaLabel={t('secu.countries_allowed')} /></Field>
+              <Field label={t('secu.ips_allowed')}><TagInput value={ips} onChange={setIps} draft={iDraft} onDraft={setIDraft} placeholder="203.0.113.7" ariaLabel={t('secu.ips_allowed')} /></Field>
+              {where.length === 0 && ips.length === 0 && <Notice tone="warn">{t('nstore.sec_none')}</Notice>}
+            </div>
+          )}
           <p className="text-[12px] text-mute">{t('nstore.address_later')}</p>
         </div>}
 

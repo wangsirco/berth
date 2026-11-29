@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/wangsirco/berth/internal/agent"
@@ -15,6 +16,11 @@ var Grace = 60 * time.Second
 
 // Register adds /v1/firewall/*.
 func Register(s *agent.Server) {
+	go WatchPortScans(context.Background())
+	s.Handle("GET /v1/firewall/portscans", func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+		agent.WriteJSON(w, 200, ScansSince(since))
+	})
 	Boot(context.Background())
 	s.Handle("GET /v1/firewall", func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		agent.WriteJSON(w, 200, map[string]any{"state": Status(r.Context()), "listening": Listening()})
@@ -80,6 +86,15 @@ func Register(s *agent.Server) {
 			ev = []WAFEvent{}
 		}
 		agent.WriteJSON(w, 200, map[string]any{"events": ev, "pos": pos})
+	})
+	s.Handle("POST /v1/firewall/reputation", func(w http.ResponseWriter, r *http.Request, body []byte) {
+		var nets []string
+		json.Unmarshal(body, &nets)
+		if err := SetReputation(r.Context(), nets); err != nil {
+			agent.WriteErr(w, err)
+			return
+		}
+		agent.WriteJSON(w, 200, map[string]int{"count": len(nets)})
 	})
 	s.Handle("POST /v1/firewall/bans", func(w http.ResponseWriter, r *http.Request, body []byte) {
 		var bans map[string]int64

@@ -11,7 +11,7 @@ import (
 // The panel's own addresses (Settings → Access → Panel address):
 //
 //   - panel.lan_host: how machines on the LAN reach it, a private IP or a local name such
-//     as mini.lan. Names go into the panel certificate (signed by the panel's CA).
+//     as server.lan. Names go into the panel certificate (signed by the panel's CA).
 //   - panel.public_host: how the internet reaches it, a domain or a public IP. A domain
 //     can follow this server's address through DDNS.
 //

@@ -2,6 +2,58 @@
 
 简体中文在前，English below each version.
 
+## 2.1.0 · 2026-11-29
+
+这一版我们对安全做了一次全面加强。以前只有网站能看到访客，现在网站、应用和面板本身的每一位来访者都看得清：从哪里来、用什么客户端、做了什么。来者不善时，Berth 会主动挡住并告诉你。像密码管理器这样的私密应用，可以只让你自己的设备连进来。
+
+### 看清每一位来访者
+- 每个来访地址都有一份档案，写明它来自哪个地区、是不是云机房、用的什么客户端、访问了哪些网站和应用。如果它扫描过敏感路径、反复登录失败、触发过 WAF 或扫过端口，档案里也都有记录。
+- 每个来源都有一个可疑程度评分，每一分都写清原因，一眼就知道为什么被盯上。
+- 「安全」页面汇总了请求、拒绝、新来源和可疑来源。来源、告警、封禁都能按今天、7 天、30 天或任意时间段查看。
+
+### 坏人自动挡在门外
+- 内置公开的攻击者名单：Spamhaus DROP、FireHOL Level 1、abuse.ch。每天自动更新，名单上的网段在所有服务器上直接拒绝。只下载，不上传你的任何数据。
+- 明确恶意的来源自动封禁，再来一次封得更久。
+- 遇到大规模攻击时，Berth 会像云厂商的清洗服务一样自己察觉，然后自动收紧防护。可以只放行熟悉的来源，经 Cloudflare 的网站还能自动打开「被攻击模式」。攻击结束后自动恢复。
+
+### 该知道的事，第一时间知道
+- 可疑来源出现时立刻通知你，通知里可以一键封禁，或者标为「认识的」。
+- 密码管理器这类私密应用，只要来了陌生访客就立刻通知。
+- 其余的新访客汇总进每日安全报告。报告可以按天、按周或每隔几小时发送，也能随时为任意时间段生成一份。
+- 可以设免打扰时段，期间的通知第二天早上合并成一条。
+
+### 规则更灵活，也不会把自己锁在外面
+- 规则分三层：整台机器、标签（一组网站或应用）、单个对象。每一层只会更严，不会在不知不觉中放松。真要对某个网站放宽，就加一条醒目的「例外」。
+- 能设的规则包括：只允许某些地区、内网或固定地址访问；只认某些客户端；拒绝扫描器、脚本和 AI 爬虫；某个路径只对内网开放；限速；WAF 和自定义拦截规则。
+- 保存规则前，会用过去 7 天的真实访问预演一遍，告诉你会挡住多少人。会让人完全进不来的组合不让保存，会挡到你自己的需要确认，面板也不会把你当前的地址关在外面。
+- Berth 会先观察一段时间，学会每个网站平时的访问习惯，再给出建议规则，你点「采纳」才生效。
+
+### 密码管理器有了三道锁
+- 只认 Bitwarden 官方客户端，只允许你选的地区，管理后台只对内网开放，登录失败太多次会自动封禁。
+- 安装时就能设好，默认只允许你平时所在的地区。
+
+### 开箱即用的预设
+- 整台机器可选宽松、标准、严格三档。
+- 网站和应用可选公开网站、个人站点、私密应用、内部服务、密码管理器、媒体服务器。
+- 遇到攻击时可以只通知、自动收紧，或者收紧并打开 Cloudflare 防护。
+- 预设展开后就是普通规则，可以继续修改，也可以一键撤销。
+
+### 其他改进
+- 首页新增「安全」小组件；网站和应用页面新增防护卡片。
+- 端口列表会标出绕过网站入口、直接暴露在外的容器端口，提醒你把它收进入口。
+- 界面里的示例名字换成了通用的写法。
+
+---
+
+This release is a broad security upgrade. You can now see who visits every site, app and the panel itself; Berth keeps bad visitors out on its own and tells you when something needs a look. Private apps such as a password manager can be limited to your own devices.
+
+- **See every visitor**: a profile per address with an explained suspicion score; sources, alerts and bans for any time range.
+- **Bad actors kept out automatically**: public attacker lists (Spamhaus DROP, FireHOL Level 1, abuse.ch, download only), escalating automatic bans, and attack detection that tightens protection — optionally Cloudflare's under-attack mode — and relaxes again afterwards.
+- **Told at the right time**: immediate alerts for suspicious sources and strangers on private apps, daily or custom reports, quiet hours.
+- **Flexible rules without locking yourself out**: machine, tag and object layers that only tighten, named exceptions, a preview against the last 7 days, and suggestions learned from normal traffic.
+- **Three locks for the password manager**: official Bitwarden apps only, chosen countries only, admin page on the LAN only, bans after failed sign-ins.
+- **Presets** for the machine, for each kind of site or app, and for attacks.
+
 ## 2.0.0 · 2026-11-29
 
 **应用商店、容器、资源监视器、插件休眠、全屏安装器**

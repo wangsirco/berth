@@ -28,7 +28,7 @@ const (
 // one up (meView.Needs2FA).
 //
 // Passkeys belong to a name: only those of the name this request came in on count. A
-// Passkey made on mini.lan cannot confirm a sign-in on berth.example.com.
+// Passkey made on server.lan cannot confirm a sign-in on berth.example.com.
 func (a *App) effectiveLoginMode(r *http.Request, u *User) string {
 	if u.LoginMode == LoginPassword && a.exposed() && len(a.secondStepMethods(r, u)) > 0 {
 		return LoginPassword2FA

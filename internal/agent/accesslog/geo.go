@@ -161,7 +161,7 @@ func (g *Geo) Loop(ctx context.Context, logf func(string, ...any)) {
 			continue
 		}
 		if err := g.Refresh(ctx); err != nil {
-			logf("berth agent: country database: %v", err)
+			logf("berth agent: %s: %v", filepath.Base(g.Path), err)
 		}
 		select {
 		case <-ctx.Done():

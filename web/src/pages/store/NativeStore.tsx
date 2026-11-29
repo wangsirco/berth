@@ -15,6 +15,7 @@ import { useLocale, useT } from '@/lib/i18n'
 import { useEvents } from '@/lib/useEvents'
 import { InstallWizard } from './InstallWizard'
 import { JobDialog } from '../backup/BackupPage'
+import { ObjectSecurity } from '../security/Rules'
 import { FOLDER_ORDER, tx, type Installed, type Manifest, type StoreData } from './native'
 
 // The store: our own native apps (sandboxed, folders at their real paths, port changeable at
@@ -97,6 +98,7 @@ function AppDetail({ app, inst, root, onBack, reload }: { app: Manifest; inst: I
   return (
     <div className="space-y-3" data-app-detail={app.id}>
       <button type="button" className="inline-flex items-center gap-1 text-[12.5px] text-mute hover:text-ink" onClick={onBack}><ChevronLeft className="size-3.5" />{t('nstore.tab_installed')}</button>
+      {inst.url && <ObjectSecurity app={app.id} name={app.name} />}
       <Box title={<span className="flex items-center gap-2">{app.name}<span className="num text-[12px] font-normal text-mute">{inst.version}</span><Pill tone={running ? 'ok' : 'bad'}>{t('nstore.st_' + (running ? 'running' : 'stopped'))}</Pill></span>}
         right={<div className="flex gap-1.5">
           {running ? <Button size="sm" onClick={() => run('napp.power', { id: app.id, action: 'stop' }, { host, onDone: reload })}><Square className="size-3.5" />{t('nstore.stop')}</Button>

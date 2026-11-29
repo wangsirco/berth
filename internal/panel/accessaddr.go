@@ -3,7 +3,7 @@ package panel
 // One name per panel. The main LAN name (the chosen one, else the router-registered
 // host.lan, else host.local) and the public name; any other way in (an IP, the port, another
 // name) moves the browser to the main name, because Passkey belongs to a name: one added on
-// mini.lan does not work on mini.local. The browser checks first that the main name opens on
+// server.lan does not work on server.local. The browser checks first that the main name opens on
 // this device; then a one-time hop link carries the entry cookie (and the sign-in) across.
 
 import (

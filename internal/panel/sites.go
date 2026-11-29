@@ -120,6 +120,9 @@ func (a *App) renderWith(host string, s *Site, del bool) (before, after []byte, 
 	if err != nil {
 		return nil, nil, err
 	}
+	pctx, pcancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer pcancel()
+	a.applyPolicies(pctx, host, cur)
 	before, err = caddycfg.Render(append([]Site{}, cur...), env)
 	if err != nil {
 		before = nil // the current state may reference something since deleted; show no diff base
@@ -152,6 +155,7 @@ func (a *App) renderWith(host string, s *Site, del bool) (before, after []byte, 
 	if s != nil && !replaced && !del {
 		next = append(next, *s)
 	}
+	a.applyPolicies(pctx, host, next)
 	after, err = caddycfg.Render(next, env)
 	if err != nil {
 		var p *caddycfg.Problem

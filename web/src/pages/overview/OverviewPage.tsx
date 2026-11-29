@@ -14,7 +14,7 @@ import { useEvents } from '@/lib/useEvents'
 import { Tiles, type Summary } from './Dashboard'
 import { fixHost, TaskStrip } from './HostDashboard'
 import { AppsVms, Greeting, MemByUse, ServerBox, SiteCards, Todo } from './home/Home'
-import { card, HealthWidget, LoadWidget, Shortcuts, SiteReport, TrafficWidget, WCard } from './home/Widgets'
+import { card, HealthWidget, LoadWidget, SecurityWidget, Shortcuts, SiteReport, TrafficWidget, WCard } from './home/Widgets'
 
 interface Overview { host: Host; berths: Berth[]; tasks: TaskView[]; berths_error?: string }
 
@@ -59,6 +59,7 @@ export default function OverviewPage() {
       case 'load': return <LoadWidget h={cur} live={live} size={w.size} />
       case 'traffic': return <TrafficWidget />
       case 'health': return <HealthWidget />
+      case 'security': return <SecurityWidget size={w.size} />
       case 'site_report': return <SiteReport size={w.size} />
       case 'summary': return <SummaryWidget compact={w.size === 'm'} />
       case 'apps': return <AppsVms berths={ov.data?.berths} />
