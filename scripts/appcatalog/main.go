@@ -75,6 +75,11 @@ func main() {
 	if seed == "" {
 		log.Fatal("no signing key: -key FILE or BERTH_CATALOG_SEED")
 	}
+	// check the key on every run, not only when there is something new to sign
+	if _, pub, err := trust.Sign([]byte("check"), seed); err != nil || pub != trust.OfficialCatalogKey {
+		log.Fatal("the signing key is not the Berth catalog key")
+	}
+	log.Print("catalog key OK (" + trust.Fingerprint(trust.OfficialCatalogKey) + ")")
 	ctx := context.Background()
 	prev, err := published(ctx)
 	if err != nil {
