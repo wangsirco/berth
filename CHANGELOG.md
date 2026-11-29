@@ -2,32 +2,64 @@
 
 简体中文在前，English below each version.
 
-## 2.2.0 · 2026-11-29
+## 2.2.0 · 2026-11-30
 
-这一版让应用商店的版本跟着官方走，也让「谁做的插件和应用」一眼可辨。官方发布新版本后，Berth 会自己发现并提示你一键更新；插件和第三方应用都能看出来是不是 Berth 官方出品，别人也冒充不了。
+这一版我们把整个面板从头到尾按真实使用走了一遍，重点让各个功能连起来：用到一个功能时，它需要的另一个功能就在当下替你接上，不再让你自己去别的页面找。同时，应用商店的版本跟着官方走，插件和应用也能一眼看出是谁做的。
+
+### 新建网站，一步步带着走
+- 新建站点按顺序来：域名、转发给谁、外面怎么访问、证书，最后列出点「创建」后会做的所有事，一次确认。
+- 「外面怎么访问」会看这台服务器已经有什么，替你推荐：域名在 Cloudflare 上就走隧道，不开端口；有 DDNS 就用 CNAME 指过去，家里换了 IP 也不用改；都没有就用 A 记录指向公网 IP，多块网卡、多条宽带时能选用哪一个。
+- 需要路由器转发 443 时，配对了 Wharf 就顺手转好；没有隧道、没有 DDNS，也能在这里当场建。
+- 内网名字（比如 nas.home.lan）会自动在 Wharf 上登记，家里的设备马上能打开。
+- 证书跟着接入方式自动选；默认顺带加上可用性监控，打不开时通知你。
+- 选容器时，每个容器只占一行，点开才看端口，最像网页的端口已经替你选好；数据库、缓存和面板自己的容器收在一边。
+
+### 每个网站怎么对外，看得见、改得动
+- 网站页新增「接入方式」：每个域名解析到了哪里、路由器有没有转发、证书用的是哪种，一目了然。
+- 在直连、橙色云、隧道之间切换只要一步，DNS、隧道、路由器端口和网站设置一起改，随时可以撤销。
+- Cloudflare 页、Wharf 页、域名页用同一套说法，都能点回网站去改。
+
+### 用到什么，当场补上
+- 装应用时，地址可以选内网名字或公网域名；文件夹可以直接浏览选择；没有备份目标时当场添加。装好后逐项告诉你每一步结果，失败的写明原因、可以单独重试。
+- 容器版应用也放进了应用商店，一个地方找全部应用。
+- 网站和容器应用的详情里，备份、可用性监控、访问规则、接入方式放在一起，各有一个按钮直接做。首页会提醒还没有监控的网站，一键全部加上。
+- 新建备份任务时没有目标会先带你建目标；面板自身也能一键每天备份；缺少 docker compose 时当场安装。
+- 空页面都给出下一步按钮，不再只有一句「还没有……」。
+
+### 说人话，少打扰
+- 报错说人话：连不上、密码不对、磁盘满、超时、域名解析不到这类问题，直接告诉你是什么原因、去哪里看，工具的原始输出收在「技术细节」里；后台任务失败时，提示、操作记录、备份历史和告警里都写明原因。
+- 时间表写成「每天 03:30」，防火墙规则写成「允许 10.0.0.0/8 访问 7090/tcp」，动态里写「按计划」「防爆破」「风险评分 90」。
+- 同一件事反复发生会合并成一条提醒，写清楚发生了几次。
+- 已过期的域名说「已过期」，不再显示负数天数；不用的域名可以不再提醒。
+- 浏览器用不了 Passkey 时会告诉你原因和办法；输错几次密码后登录成功，那几次失败不再算你可疑。
+- 封禁、WAF、登录记录都在「安全」页；管理别的机器都在「服务器与互联」；切换页面时立即显示加载状态。
+
+### 这些问题修好了
+- 使用主机网络的容器不再把整台机器的端口和流量算成自己的。
+- Wharf 页的路由器流量和权限名显示正常；虚拟机网速和图表显示正常。
+- 删掉的应用不会再一直提醒「文件被修改」；删除虚拟机时一起清掉它的远程桌面连接。
+- 代理的连接地址不再用走隧道的名字（隧道只转网页）；没有节点时代理自动停下。
+- 打开「自动更新」时不会再立刻装一次更新，而是等到你设定的时间。
+- 有一版 MariaDB 安装包升级后数据库会起不来，连带备份失败；Berth 装的 MariaDB 遇到这种情况会自动修好并重新启动。
 
 ### 应用版本跟着官方走
-- Berth 每天检查商店里每个应用的官方发布渠道，比如 Docker Hub 和 GitHub。发现新版本后会核对官方文件的校验和，再由 Berth 签名发布一份应用目录。
-- 面板默认每 6 小时取一次这份目录（可以改成 1 到 24 小时，也能随时「立即检查」），只认 Berth 的签名，拿到更旧的目录也不会用。
-- 装了的应用有新版本时，商店里会提示并通知你，点「更新」就行。新版本装在旧版本旁边，启动不了会自动换回旧版，更新后也能手动回滚。
-- 正在运行的容器也会定期在后台检查镜像更新，有新版本就通知，不用等你打开容器页面。
+- Berth 每天检查商店里每个应用的官方发布渠道，发现新版本后核对官方文件的校验和，再由 Berth 签名发布应用目录；面板默认每 6 小时取一次，只认 Berth 的签名。
+- 装了的应用有新版本时提示并通知你，一键更新；启动不了会自动换回旧版。运行中的容器也会在后台检查镜像更新。
 
 ### 一眼看出谁做的
-- 插件和第三方应用分四种：Berth 官方、认证开发者（Berth 为开发者的密钥担保）、开发者签名、未签名。
-- 名字以 berth 开头或者作者写成 Berth 的，必须是 Berth 官方签名，否则直接拒绝安装。
-- 开发者可以用 `berth plugin pack --key --cert` 打包插件，用 `berth trust sign-app` 给应用签名。
-
-### 第三方应用
-- 在商店设置里可以粘贴开发者给的应用清单、签名和证书，把第三方应用加进商店。
-- 签名和清单对不上的会被拒绝。没有签名的应用只能在开发者模式下添加，开发者模式默认关闭。
+- 插件和第三方应用分 Berth 官方、认证开发者、开发者签名、未签名四种；用 Berth 名字却没有 Berth 签名的直接拒绝。
+- 开发者用 `berth plugin pack --key --cert` 打包插件，用 `berth trust sign-app` 给应用签名；第三方应用可在商店设置里添加，未签名的只能在开发者模式下添加。
 
 ---
 
-The store now follows official releases, and you can always tell who made a plugin or an app.
+We walked through the whole panel the way people really use it and joined the pieces up: when one feature needs another, it is set up right there instead of on another page. The store also follows official releases, and you can tell who made every plugin and app.
 
-- **Versions follow the official releases**: a daily check of each app's official source produces an app catalog signed by Berth; panels fetch it every 6 hours (1 to 24, or on demand), accept only Berth's signature and never an older catalog, and offer one-click updates that roll back if the new version does not start. Running containers are checked for newer images in the background.
-- **Who made it**: plugins and third-party apps are marked official, verified developer, developer-signed or unsigned; anything using Berth's name without Berth's signature is refused. `berth plugin pack --cert` and `berth trust sign-app` for developers.
-- **Third-party apps**: add a developer's manifest with its signature and certificate in the store settings; unsigned ones only in developer mode.
+- **New sites, step by step**: name, target, how it is reached, certificate, then one list of everything that will happen. The way in is recommended from what the server already has — Cloudflare Tunnel (no open ports), a CNAME to a DDNS name, or an A record to the public IP (choose which line) — with the router port, tunnel, DDNS name and local name registration done on the spot. Containers are one line each, with the web port picked for you.
+- **See and switch how a site is reached**: a new Access section shows what each name resolves to and whether the router forwards 443, and moves a site between direct, proxied and tunnel in one undoable change.
+- **What you need, where you are**: app installs choose a local name or public domain, browse for folders, add a backup destination inline and report each follow-up step; container apps joined the store; every site and container app shows backup, uptime, access rules and reach with one action each; empty pages always offer the next step.
+- **Plain words, less noise**: errors say what went wrong and where to look, with the raw tool output under "technical details", and failed background tasks show their reason everywhere; schedules, firewall rules and activity read as sentences; repeated alerts merge; expired domains say so; passkey problems are explained; bans, WAF and sign-ins live on the Security page.
+- **Fixed**: host-network containers no longer claim the whole machine's ports and traffic; Wharf router stats, VM rates and charts display correctly; deleted apps stop raising file alerts; proxy links avoid tunnel-only names; turning on automatic updates no longer installs updates on the spot; a MariaDB package that could not start after upgrading is repaired automatically.
+- **Versions follow the official releases** with a catalog signed by Berth and one-click updates that roll back on failure; **who made it** is shown for every plugin and third-party app, and Berth's name cannot be borrowed.
 
 ## 2.1.0 · 2026-11-29
 

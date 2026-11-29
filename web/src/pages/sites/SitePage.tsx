@@ -1,4 +1,4 @@
-import { ArrowLeft, BarChart3, ExternalLink, FileText, FolderOpen, Globe, Link2, Lock, Network, Rocket, ScrollText, Shield, Stethoscope, Target, Boxes, Code2, LayoutDashboard } from 'lucide-react'
+import { ArrowLeft, BarChart3, ExternalLink, FileText, FolderOpen, Globe, Link2, Lock, Network, Rocket, ScrollText, Shield, Stethoscope, Target, Boxes, Code2, LayoutDashboard, Waypoints } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ObjectActivity } from '@/components/ai/Activity'
@@ -20,13 +20,15 @@ import { PhpSite } from './PhpSite'
 import { SiteLog, SiteProtect } from './SiteExtras'
 import { StatsView } from './StatsView'
 import { ObjectSecurity } from '../security/Rules'
+import { SiteAccess } from './SiteAccess'
+import { ObjectProtect } from '@/components/object/ObjectProtect'
 import { siteName, targetText, type Site } from './types'
 
 interface Detail { site: Site; relations: { from: { type: string; id: string }; to: { type: string; id: string; name?: string }; kind: string }[] }
-type Sec = 'overview' | 'domains' | 'target' | 'https' | 'protect' | 'stats' | 'log' | 'diag' | 'rel' | 'php'
+type Sec = 'overview' | 'access' | 'domains' | 'target' | 'https' | 'protect' | 'stats' | 'log' | 'diag' | 'rel' | 'php'
 
 const SECS: [Sec, typeof Globe][] = [
-  ['overview', LayoutDashboard], ['domains', Globe], ['target', Target], ['https', Lock], ['php', Code2], ['protect', Shield],
+  ['overview', LayoutDashboard], ['access', Waypoints], ['domains', Globe], ['target', Target], ['https', Lock], ['php', Code2], ['protect', Shield],
   ['stats', BarChart3], ['log', ScrollText], ['diag', Stethoscope], ['rel', Network],
 ]
 
@@ -93,6 +95,7 @@ export function SitePage({ id, onChanged }: { id: number; onChanged: () => void 
         </nav>
         <div className="min-w-0 space-y-4">
           {sec === 'overview' && <Overview s={s} host={host} viaTunnel={viaTunnel} manage={manage} go={setSec} onEdit={() => setEdit(true)} />}
+          {sec === 'access' && <SiteAccess s={s} host={host} manage={manage} />}
           {sec === 'domains' && <DomainsEditor s={s} host={host} manage={manage} onDone={done} />}
           {sec === 'target' && <Box title={t('sitep.s_target')} right={manage && <Button size="sm" onClick={() => setEdit(true)}>{t('sites.edit')}</Button>}>
             <KV k={t('sites.target')} v={<span className="num">{t('sites.target_' + s.target.type)} · {targetText(s)}{s.target.scheme ? ` (${s.target.scheme})` : ''}</span>} />
@@ -144,19 +147,20 @@ function Overview({ s, host, viaTunnel, manage, go, onEdit }: { s: Site; host: s
         {s.domains.length > 1 && <KV k={t('sitep.others')} v={<div className="flex flex-wrap gap-1">{s.domains.slice(1).map((x) => <Pill key={x}>{x}{redirects.includes(x) ? ' → ' + (o.redirect?.code ?? 301) : ''}</Pill>)}</div>} />}
         <KV k={t('sites.target')} v={<span className="num">{t('sites.target_' + s.target.type)} · {targetText(s)}</span>} />
         <KV k={t('sitep.group')} v={<GroupField s={s} host={host} manage={manage} />} />
-        <KV k={t('sitep.reach')} v={viaTunnel ? t('sitep.reach_tunnel') : t('sitep.reach_direct')} />
+        <KV k={t('sitep.reach')} v={<button type="button" className="text-acc hover:underline" onClick={() => go('access')}>{viaTunnel ? t('sitep.reach_tunnel') : t('sitep.reach_direct')} · {t('sitep.see_access')}</button>} />
         <KV k={t('sites.tls')} v={t('sites.tls_' + s.tls.mode)} />
         <KV k={t('sites.options')} v={flags.length ? <div className="flex flex-wrap gap-1">{flags.map((f) => <Pill key={f}>{f}</Pill>)}</div> : '—'} />
         <KV k={t('sites.log')} v={<span className="num text-[12px]">/srv/berth/caddy/logs/{s.domains[0]}.log · {t('sites.keep_days', { n: o.log_days ?? 14 })}</span>} />
       </Box>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {([['domains', Link2], ['stats', BarChart3], ['protect', Shield], ['log', FileText], ['diag', Stethoscope], ['https', Lock]] as const).map(([k, Icon]) => (
+        {([['access', Waypoints], ['domains', Link2], ['stats', BarChart3], ['protect', Shield], ['log', FileText], ['diag', Stethoscope], ['https', Lock]] as const).map(([k, Icon]) => (
           <button key={k} type="button" onClick={() => go(k)} className="flex items-start gap-2.5 rounded-[var(--radius-box)] border border-line bg-card p-3 text-left hover:border-acc">
             <Icon className="mt-0.5 size-4 shrink-0 text-acc" aria-hidden />
             <span><span className="block text-[13px] font-semibold">{t('sitep.s_' + k)}</span><span className="block text-[12px] text-mute">{t('sitep.d_' + k)}</span></span>
           </button>
         ))}
       </div>
+      <ObjectProtect host={host} type="site" id={String(s.id)} name={s.domains[0]} />
       <Box title={t('sitep.s_stats')}><StatsView host={host} siteId={s.id} /></Box>
     </>
   )

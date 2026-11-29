@@ -18,6 +18,9 @@ import { ConnBadge, type Live as LinkLive } from '../links/LinksPage'
 import { useEvents } from '@/lib/useEvents'
 import { NeedsExtension, useBuiltin } from '../extensions/Builtin'
 import { TabBar } from '@/components/ui/Tabs'
+import { ddnsStatus } from '../sites/DnsTab'
+import { describeRichRule } from '@/lib/richrule'
+import { isLocalName } from '@/components/access/access'
 import { AdoptChoice } from '../wharf/FindWharf'
 
 interface Rule { id: number; action: 'allow' | 'deny'; proto: 'tcp' | 'udp' | 'any'; ports: string; source: 'any' | 'ip' | 'cidr' | 'cloudflare' | 'country'; value: string; except: boolean; comment: string; enabled: boolean }
@@ -35,16 +38,15 @@ export default function NetworkPage() {
   useEvents(['firewall.pending', 'change.done'], () => void fw.reload())
   if (tab === 'cloudflare') return <Navigate to={hostPath(host, 'cloudflare')} replace /> // moved to its own page
   if (tab === 'wharf') return <Navigate to={hostPath(host, 'wharf')} replace />
+  // who is let in or kept out lives on the security page now
+  if (tab === 'bans' || tab === 'waf' || tab === 'access') return <Navigate to={hostPath(host, 'security') + '?tab=' + (tab === 'access' ? 'logins' : tab)} replace />
   return (
     <div className="space-y-4">
-      <TabBar label={t('nav.network')} value={tab} items={[{ value: 'rules', label: t('network.rules') }, { value: 'bans', label: t('network.bans') }, { value: 'waf', label: 'WAF' }, { value: 'access', label: t('network.access') }, { value: 'traffic', label: t('network.traffic') }, { value: 'ports', label: t('network.ports') }]} onChange={(x) => { setTab(x); history.replaceState(null, '', '?tab=' + x) }} />
+      <TabBar label={t('nav.network')} value={tab} items={[{ value: 'rules', label: t('network.rules') }, { value: 'ports', label: t('network.ports') }, { value: 'traffic', label: t('network.traffic') }]} onChange={(x) => { setTab(x); history.replaceState(null, '', '?tab=' + x) }} />
       {fw.error && <Notice tone="bad">{fw.error.message}</Notice>}
       {!fw.data && !fw.error && (tab === 'rules' || tab === 'ports') && <div className="p-6 text-[13px] text-mute">{t('common.loading')}</div>}
       {fw.data && tab === 'rules' && <Rules fw={fw.data} />}
       {fw.data && tab === 'ports' && <Ports fw={fw.data} onRules={() => { setTab('rules'); history.replaceState(null, '', '?tab=rules') }} />}
-      {tab === 'bans' && <Bans />}
-      {tab === 'waf' && <Waf />}
-      {tab === 'access' && <Access />}
       {tab === 'traffic' && <Traffic />}
     </div>
   )
@@ -70,7 +72,7 @@ function Rules({ fw }: { fw: Fw }) {
         {fw.state.docker && ' ' + t('network.with_docker')}
       </Notice>
       <Box title={t('network.rules')} count={fw.rules.length} right={manage && <Button size="sm" variant="primary" onClick={() => setEdit('new')}>{t('network.new_rule')}</Button>}>
-        {fw.rules.length === 0 && <Empty title={t('network.no_rules')}>{t('network.no_rules_hint')}</Empty>}
+        {fw.rules.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setEdit('new')}>{t('network.new_rule')}</Button> : undefined} title={t('network.no_rules')}>{t('network.no_rules_hint')}</Empty>}
         {fw.rules.map((r, i) => (
           <Row key={r.id} onClick={manage ? () => setEdit(r) : undefined}>
             <span className="num w-6 text-right text-[12px] text-mute">{i + 1}</span>
@@ -93,7 +95,11 @@ function Rules({ fw }: { fw: Fw }) {
             {(fw.state.services ?? []).map((s) => <Pill key={s}>{s}</Pill>)}
             {(fw.state.open_ports ?? []).map((p) => <Pill key={p} tone="acc">{p}</Pill>)}
           </div>
-          {(fw.state.rich_rules ?? []).length > 0 && <div className="num space-y-0.5 border-t border-line px-4 py-2 text-[11.5px] text-mute">{fw.state.rich_rules!.map((r) => <div key={r} className="break-all">{r}</div>)}</div>}
+          {(fw.state.rich_rules ?? []).length > 0 && <div className="space-y-0.5 border-t border-line px-4 py-2 text-[12.5px]">
+            {fw.state.rich_rules!.map((r) => <div key={r}>{describeRichRule(r, t)}</div>)}
+            <details className="text-[11.5px] text-mute"><summary className="cursor-pointer">{t('fw.raw')}</summary>
+              <div className="num mt-1 space-y-0.5">{fw.state.rich_rules!.map((r) => <div key={r} className="break-all">{r}</div>)}</div></details>
+          </div>}
         </Box>
       ) : null}
       {edit && <RuleDialog rule={edit === 'new' ? undefined : edit} yourIP={fw.your_ip} onClose={() => setEdit(null)} />}
@@ -101,11 +107,11 @@ function Rules({ fw }: { fw: Fw }) {
   )
 }
 
-function RuleDialog({ rule, yourIP, onClose }: { rule?: Rule; yourIP: string; onClose: () => void }) {
+export function RuleDialog({ rule, prefill, yourIP, onClose }: { rule?: Rule; prefill?: Omit<Rule, 'id'>; yourIP: string; onClose: () => void }) {
   const t = useT()
   const run = useChange()
   const { host } = useHost()
-  const [v, setV] = useState<Rule>(rule ?? { id: 0, action: 'deny', proto: 'tcp', ports: '', source: 'any', value: '', except: false, comment: '', enabled: true })
+  const [v, setV] = useState<Rule>(rule ?? (prefill ? { id: 0, ...prefill } : { id: 0, action: 'deny', proto: 'tcp', ports: '', source: 'any', value: '', except: false, comment: '', enabled: true }))
   const set = <K extends keyof Rule>(k: K, x: Rule[K]) => setV({ ...v, [k]: x })
   const needsValue = v.source === 'ip' || v.source === 'cidr' || v.source === 'country'
   return (
@@ -184,15 +190,17 @@ function Ports({ fw, onRules }: { fw: Fw; onRules: () => void }) {
 interface Ban { id: number; addr: string; reason: string; source: string; layers?: string[]; created_by: string; created_at: number; expires_at?: number; revoked_at?: number; strike?: number }
 interface BanData { active: Ban[]; recent: Ban[]; failures: { ip: string; count: number; kinds: string; last: number }[]; your_ip: string; settings: { enabled: string; attempts: string; window: string; whitelist: string; waf_ban: string; cf_sync?: string; wharf_sync?: string } }
 
-function banWhy(b: Ban, t: ReturnType<typeof useT>) {
+export function banWhy(b: Pick<Ban, 'reason' | 'source' | 'strike'>, t: ReturnType<typeof useT>) {
   if (b.source === 'bruteforce') {
     const [, kinds, n] = b.reason.split(':')
     return t('network.ban_bf', { kinds: kinds ?? '', n: n ?? '' }) + (b.strike && b.strike > 1 ? ' · ' + t('network.ban_strike', { n: b.strike }) : '')
   }
+  const score = /^threat:(\d+)$/.exec(b.reason)?.[1]
+  if (score) return t('network.ban_threat', { score }) + (b.strike && b.strike > 1 ? ' · ' + t('network.ban_strike', { n: b.strike }) : '')
   return b.reason || t('network.src_' + b.source)
 }
 
-function Bans() {
+export function Bans() {
   const t = useT()
   const run = useChange()
   const { host } = useHost()
@@ -211,7 +219,7 @@ function Bans() {
         {manage && <button className="ml-2 text-acc hover:underline" onClick={() => setCfg(true)}>{t('network.bf_settings')}</button>}
       </Notice>
       <Box title={t('network.bans_active')} count={d.data.active.length} right={manage && <Button size="sm" variant="primary" onClick={() => setAdd('')}>{t('network.new_ban')}</Button>}>
-        {d.data.active.length === 0 && <Empty title={t('network.no_bans')}>{t('network.no_bans_hint')}</Empty>}
+        {d.data.active.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setAdd('')}>{t('network.new_ban')}</Button> : undefined} title={t('network.no_bans')}>{t('network.no_bans_hint')}</Empty>}
         {d.data.active.map((b) => (
           <Row key={b.id}>
             <Dot state="bad" />
@@ -298,7 +306,7 @@ function BfSettings({ s, onClose }: { s: BanData['settings']; onClose: () => voi
 interface WafEv { id: number; site: number; domain?: string; ts: number; ip: string; uri: string; blocked: boolean; rules: { id: number; msg: string; severity?: string }[] }
 interface WafData { items: WafEv[]; sites: { id: number; domain: string; mode: string }[]; ban: boolean }
 
-function Waf() {
+export function Waf() {
   const t = useT()
   const run = useChange()
   const { host } = useHost()
@@ -351,7 +359,7 @@ function Waf() {
 interface LoginRec { id: number; ts: number; username: string; ok: boolean; method: string; ip: string; country?: string; device: string; reason?: string; flags?: string[] }
 interface Sess { id: string; username: string; ip: string; country?: string; device: string; method: string; created_at: number; seen_at: number; current: boolean }
 
-function Access() {
+export function Access() {
   const t = useT()
   const tr = (key: string, raw: string) => { const v = t(key); return v === key ? raw : v }
   const { user } = useAuth()
@@ -605,9 +613,9 @@ export function CloudflareTab({ section }: { section?: 'tunnel' | 'zones' | 'acc
         {!d.data.tunnel ? <Empty title={t('cf.no_tunnel')}>{t('cf.tunnel_hint')}</Empty> : <>
           <div className="num px-4 pt-3 text-[12px] text-mute">{d.data.tunnel.name} · {d.data.tunnel.tunnel_id}</div>
           <div className="px-4 pb-1 pt-2 text-[12px] text-mute">{t('cf.tunnel_tls_hint')}</div>
-          {(sites.data?.items ?? []).map((s) => (
+          {(sites.data?.items ?? []).filter((s) => !s.domains.every((d) => isLocalName(d))).map((s) => (
             <Row key={s.id}>
-              <span className="min-w-0 flex-1 truncate text-[13px]" title={s.domains.join('\n')}>{domainsShort(s)}{s.options.note && <span className="text-mute"> · {s.options.note}</span>}</span>
+              <Link className="min-w-0 flex-1 truncate text-[13px] hover:text-acc" to={hostPath(host, 'sites/s/' + s.id + '?sec=access')} title={s.domains.join('\n')}>{domainsShort(s)}{s.options.note && <span className="text-mute"> · {s.options.note}</span>}</Link>
               {manage ? <Switch checked={routed.has(s.id)} onChange={(on) => run('cf.tunnel.route', { site_id: s.id, on }, { host, onDone: reload })} label={t('cf.via_tunnel')} />
                 : routed.has(s.id) && <Pill tone="acc">{t('cf.via_tunnel')}</Pill>}
             </Row>
@@ -650,7 +658,7 @@ export function CloudflareTab({ section }: { section?: 'tunnel' | 'zones' | 'acc
       </Box>}
 
       {show('access') && <Box title={t('cf.access')} count={d.data.access.length} right={manage && cur.features?.access && <Button size="sm" onClick={() => setAccess(true)}>{t('action.cf.access.set')}</Button>}>
-        {d.data.access.length === 0 && <Empty title={t('cf.no_access')}>{t('cf.access_hint')}</Empty>}
+        {d.data.access.length === 0 && <Empty action={manage && cur.features?.access ? <Button variant="primary" onClick={() => setAccess(true)}>{t('action.cf.access.set')}</Button> : undefined} title={t('cf.no_access')}>{t('cf.access_hint')}</Empty>}
         {d.data.access.map((x) => (
           <Row key={x.domain}>
             <div className="min-w-0 flex-1"><div className="text-[13.5px] font-semibold">{x.domain}</div>
@@ -789,6 +797,8 @@ export function WharfPaired({ st, reload }: { st: WharfStatus; reload: () => voi
   const l = st.link!
   const v = useApi<WharfView>(`/api/v1/hosts/${host}/wharf`, [host])
   const sites = useApi<{ items: Site[] }>(`/api/v1/hosts/${host}/sites`, [host])
+  const cfState = useApi<{ routes: { site_id: number }[] }>(`/api/v1/hosts/${host}/cloudflare`, [host])
+  const tunnelRoutes = new Set((cfState.data?.routes ?? []).map((r) => r.site_id))
   useEvents(['change.done'], () => { void v.reload(); void sites.reload() })
   const [err, setErr] = useState('')
   const [unpair, setUnpair] = useState(false)
@@ -823,13 +833,13 @@ export function WharfPaired({ st, reload }: { st: WharfStatus; reload: () => voi
 
       {(l.scopes.includes('forwards') || l.scopes.includes('sni')) && <Box title={t('wharf.publish')} count={sites.data?.items.length}>
         <div className="px-4 pt-3 text-[12px] text-mute">{t('wharf.publish_hint', { ip: l.target_ips[0] ?? '?' })}</div>
-        {(sites.data?.items ?? []).map((s) => <PublishRow key={s.id} site={s} pub={pubOf(s.id)} scopes={l.scopes} />)}
+        {(sites.data?.items ?? []).filter((s) => !s.domains.every((d) => isLocalName(d))).map((s) => <PublishRow key={s.id} site={s} pub={pubOf(s.id)} scopes={l.scopes} tunneled={tunnelRoutes.has(s.id)} />)}
       </Box>}
 
       {v.data?.ddns && <Box title={t('wharf.ddns')} count={v.data.ddns.length}>
         {v.data.ddns.map((d) => (
           <Row key={d.id}>
-            <div className="min-w-0 flex-1"><div className="text-[13.5px] font-semibold">{d.domain}</div><div className="num text-[12px] text-mute">{d.ip ?? ''} {d.status ?? ''}</div></div>
+            <div className="min-w-0 flex-1"><div className="text-[13.5px] font-semibold">{d.domain}</div><div className="num text-[12px] text-mute">{d.ip ?? ''}{d.status ? ' · ' + ddnsStatus(d.status, t) : ''}</div></div>
             <Pill tone={d.owner === 'berth' ? 'acc' : undefined}>{t('wharf.owner_' + d.owner)}</Pill>
             {manage && <Button size="sm" variant="ghost" onClick={() => run('wharf.ddns.claim', { domain: d.domain, owner: d.owner === 'wharf' ? 'berth' : 'wharf' }, { host })}>{d.owner === 'wharf' ? t('wharf.take_ddns') : t('wharf.give_ddns')}</Button>}
           </Row>
@@ -841,16 +851,10 @@ export function WharfPaired({ st, reload }: { st: WharfStatus; reload: () => voi
           {'wan_in_bytes' in v.data.traffic && <div>{t('wharf.wan_in')} <b className="num">{bytes(Number(v.data.traffic.wan_in_bytes))}</b></div>}
           {'wan_out_bytes' in v.data.traffic && <div>{t('wharf.wan_out')} <b className="num">{bytes(Number(v.data.traffic.wan_out_bytes))}</b></div>}
           {'scans' in v.data.traffic && <div>{t('wharf.scans')} <b className="num">{String(v.data.traffic.scans)}</b></div>}
-          {Array.isArray(v.data.traffic.countries) && <div className="sm:col-span-3 text-mute">{(v.data.traffic.countries as { cc: string; conns: number }[]).map((c) => `${c.cc} ${c.conns}`).join(' · ')}</div>}
+          {Array.isArray(v.data.traffic.countries) && <div className="sm:col-span-3 text-mute">{(v.data.traffic.countries as { country: string; name?: string; up?: number; down?: number }[]).slice(0, 8).map((c) => `${c.name || c.country} ↓${bytes(c.down ?? 0)} ↑${bytes(c.up ?? 0)}`).join(' · ')}</div>}
         </div>
       </Box>}
 
-      {v.data?.devices && <Box title={t('wharf.devices')} count={v.data.devices.length}>
-        {v.data.devices.map((d) => (
-          <Row key={d.ip + (d.mac ?? '')}><Dot state={d.online ? 'ok' : 'off'} /><span className="min-w-0 flex-1 truncate text-[13px]">{d.name}</span><span className="num text-[12px] text-mute">{d.ip}{d.mac ? ' · ' + d.mac : ''}</span>
-            {l.target_ips.includes(d.ip) && <Pill tone="acc">{t('wharf.this_host')}</Pill>}</Row>
-        ))}
-      </Box>}
 
       {l.scopes.includes('sso') && can(user, 'users.manage') && <Box title={t('wharf.user_map')} count={st.user_map?.length}>
         <div className="px-4 pt-3 text-[12px] text-mute">{t('wharf.user_map_hint')}</div>
@@ -870,7 +874,7 @@ export function WharfPaired({ st, reload }: { st: WharfStatus; reload: () => voi
   )
 }
 
-function PublishRow({ site, pub, scopes }: { site: Site; pub?: { mode: string; wan_port?: string }; scopes: string[] }) {
+function PublishRow({ site, pub, scopes, tunneled }: { site: Site; pub?: { mode: string; wan_port?: string }; scopes: string[]; tunneled?: boolean }) {
   const t = useT()
   const run = useChange()
   const { host } = useHost()
@@ -878,8 +882,8 @@ function PublishRow({ site, pub, scopes }: { site: Site; pub?: { mode: string; w
   const [port, setPort] = useState('443')
   return (
     <Row>
-      <span className="min-w-0 flex-1 truncate text-[13px] font-semibold" title={site.domains.join('\n')}>{domainsShort(site)}{site.options.note && <span className="font-normal text-mute"> · {site.options.note}</span>}</span>
-      {pub ? <>
+      <Link className="min-w-0 flex-1 truncate text-[13px] font-semibold hover:text-acc" to={hostPath(host, 'sites/s/' + site.id + '?sec=access')} title={site.domains.join('\n')}>{domainsShort(site)}{site.options.note && <span className="font-normal text-mute"> · {site.options.note}</span>}</Link>
+      {tunneled ? <Link className="text-[12px] text-mute hover:text-acc" to={hostPath(host, 'sites/s/' + site.id + '?sec=access')}>{t('wharf.via_tunnel_no_port')}</Link> : pub ? <>
         <Pill tone="acc">{pub.mode === 'sni' ? t('wharf.via_sni') : t('wharf.via_forward', { port: pub.wan_port ?? '' })}</Pill>
         <Button size="sm" variant="ghost" onClick={() => run('wharf.unpublish', { site_id: site.id }, { host })}>{t('action.wharf.unpublish')}</Button>
       </> : <>

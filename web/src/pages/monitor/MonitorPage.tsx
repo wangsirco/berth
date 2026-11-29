@@ -15,7 +15,7 @@ import { currentSubscription, pushSupported, subscribePush, unsubscribePush } fr
 import { TabBar } from '@/components/ui/Tabs'
 
 interface Rule { key: string; category: string; severity: string; enabled: boolean; value?: number; minutes?: number; quiet?: string }
-interface AlertEv { id: number; rule: string; category: string; severity: string; host: string; state: string; started: number; resolved_at?: number; title: string; message: string }
+interface AlertEv { id: number; rule: string; category: string; severity: string; host: string; state: string; started: number; resolved_at?: number; count?: number; last_at?: number; title: string; message: string }
 interface DayUp { day: string; ratio: number; avg_ms: number }
 interface Check { id: number; name: string; kind: 'http' | 'tcp'; target: string; interval: number; expect?: number; keyword?: string; insecure?: boolean; up?: boolean; last_ms?: number; last_error?: string; last_at?: number; uptime_30d: number; days?: DayUp[] }
 interface Page { slug: string; title: string; checks: number[]; note?: string }
@@ -59,6 +59,7 @@ function Alerts() {
       <div className="min-w-0 flex-1">
         <div className="text-[13.5px] font-semibold">{e.title} {e.host && e.host !== 'local' && <span className="font-normal text-mute">· {e.host}</span>}</div>
         <div className="truncate text-[12px] text-mute">{e.message}</div>
+        {(e.count ?? 1) > 1 && <div className="text-[12px] text-mute">{t('monitor.repeated', { n: e.count!, last: datetime(e.last_at || e.started) })}</div>}
       </div>
       <Pill tone={sevTone(e.severity)}>{t('monitor.sev_' + e.severity)}</Pill>
       <span className="num w-36 shrink-0 text-right text-[12px] text-mute">{e.state === 'firing' ? ago(e.started, t) : datetime(e.started) + (e.resolved_at ? ' → ' + datetime(e.resolved_at).slice(-5) : '')}</span>
@@ -101,7 +102,7 @@ function Uptime() {
   return (
     <>
       <Box title={t('monitor.checks')} count={checks.length} right={manage && <Button size="sm" variant="primary" onClick={() => setEdit('new')}>{t('monitor.new_check')}</Button>}>
-        {checks.length === 0 && <Empty title={t('monitor.no_checks')}>{t('monitor.no_checks_hint')}</Empty>}
+        {checks.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setEdit('new')}>{t('monitor.new_check')}</Button> : undefined} title={t('monitor.no_checks')}>{t('monitor.no_checks_hint')}</Empty>}
         {checks.map((c) => (
           <Row key={c.id}>
             <Dot state={c.up === undefined ? 'off' : c.up ? 'ok' : 'bad'} />
@@ -122,7 +123,7 @@ function Uptime() {
         ))}
       </Box>
       <Box title={t('monitor.status_pages')} count={data.data?.pages.length} right={manage && checks.length > 0 && <Button size="sm" onClick={() => setPage('new')}>{t('monitor.new_page')}</Button>}>
-        {data.data?.pages.length === 0 && <Empty title={t('monitor.no_pages')}>{t('monitor.no_pages_hint')}</Empty>}
+        {data.data?.pages.length === 0 && <Empty action={manage && checks.length > 0 ? <Button variant="primary" onClick={() => setPage('new')}>{t('monitor.new_page')}</Button> : undefined} title={t('monitor.no_pages')}>{t('monitor.no_pages_hint')}</Empty>}
         {data.data?.pages.map((p) => (
           <Row key={p.slug}>
             <div className="min-w-0 flex-1">

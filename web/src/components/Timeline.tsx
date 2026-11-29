@@ -8,10 +8,19 @@ import { cx } from './ui/cx'
 
 interface Item { type: 'change' | 'login'; ts: number; change?: Change; login?: { username: string; ok: boolean; method: string; ip: string } }
 
+// actorName: who did it, in words. Berth's own background work says what it was
+// (按计划, 自动续期, 防爆破…) instead of an internal name such as "schedule".
+export function actorName(c: Pick<Change, 'actor'>, t: (k: string) => string) {
+  if (c.actor.type !== 'system') return c.actor.name
+  const k = 'actor.' + c.actor.id
+  const v = t(k)
+  return v === k ? t('actor.system') : v
+}
+
 export function ActorBadge({ c }: { c: Change }) {
   const t = useT()
   if (c.actor.type === 'user' && c.actor.via === 'ui') return null
-  return <span className="num ml-1 rounded border border-line px-1 text-[11px] text-mute" title={t('via.' + c.actor.via)}>{c.actor.name}</span>
+  return <span className="ml-1.5 rounded border border-line px-1 text-[11px] text-mute" title={t('via.' + c.actor.via)}>{actorName(c, t)}</span>
 }
 
 export const undoable = (c: Change) => c.status === 'done' && !!c.undo

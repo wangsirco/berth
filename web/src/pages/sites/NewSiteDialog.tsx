@@ -1,18 +1,23 @@
-import { can, useAuth } from '@/lib/auth'
-import { DomainDNS } from '@/components/dns/DomainDNS'
 import { useEffect, useMemo, useState } from 'react'
 import { useChange } from '@/components/change/ChangeDialog'
 import { useHost } from '@/components/shell/host'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { Field, Input, Segmented, Select, Switch } from '@/components/ui/Field'
-import { Notice, Pill } from '@/components/ui/Box'
+import { Pill } from '@/components/ui/Box'
 import { splitTags, TagInput } from '@/components/ui/TagInput'
 import { cx } from '@/components/ui/cx'
-import { get } from '@/lib/api'
 import { useApi } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
-import type { Candidate, CertRow, DiagLayer, Integration, Site, TargetType, TLSMode } from './types'
+import { targetText, type Candidate, type CertRow, type Integration, type Site, type TargetType, type TLSMode } from './types'
+import { AccessPicker } from '@/components/access/AccessPicker'
+import { isLocalName, type AccessChoice } from '@/components/access/access'
+import { PickList, type PickItem } from '@/components/pick/PickList'
+import { StepsSummary, type Step } from '@/components/change/StepsSummary'
+import { InlineCreate } from '@/components/inline/InlineCreate'
+import { NativeWizard } from './native/Native'
+import { NativeInstallDialog } from '../db/DbNative'
+import { DnsAccountForm } from './DnsTab'
 import { langOf } from './native/lang'
 import { NeedsExtension, useBuiltin } from '../extensions/Builtin'
 
@@ -20,8 +25,11 @@ const blank: Site = { id: 0, domains: [], enabled: true, target: { type: 'contai
 
 const lines = (s: string) => s.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean)
 
-// NewSiteDialog creates a site, or edits one (site given). The change itself is previewed
-// by the change dialog (config diff, Caddy validation, equivalent command).
+// NewSiteDialog creates a site, or edits one (site given), top to bottom the way people
+// think about it: the name; what it shows (a container, a project, files…); how the world
+// reaches it (tunnel, DDNS, an A record, or only inside); the certificate, which follows
+// from that; and a list of everything that will happen. The change itself is previewed by
+// the change dialog (config diff, Caddy validation, equivalent command).
 export function NewSiteDialog({ site, preset, domains: presetDomains, onClose, onDone }: { site?: Site; preset?: Partial<Site['target']>; domains?: string[]; onClose: () => void; onDone: () => void }) {
   const t = useT()
   const run = useChange()
@@ -31,67 +39,55 @@ export function NewSiteDialog({ site, preset, domains: presetDomains, onClose, o
     if (preset) init.target = { ...init.target, ...preset } as Site['target']
     return init
   })
-  const { user } = useAuth()
   const [doms, setDoms] = useState<string[]>(site?.domains ?? presetDomains ?? [])
   const [domDraft, setDomDraft] = useState('')
   const domains = useMemo(() => [...doms, ...splitTags(domDraft).filter((x) => !doms.includes(x))], [doms, domDraft])
   const [ups, setUps] = useState<string[]>(site?.target.upstreams ?? [])
   const [upDraft, setUpDraft] = useState('')
   const upstreams = useMemo(() => [...ups, ...splitTags(upDraft).filter((x) => !ups.includes(x))], [ups, upDraft])
-  const [dnsCheck, setDnsCheck] = useState<DiagLayer | null>(null)
-  const [publish, setPublish] = useState<{ on: boolean; integration: string; zone: string; proxied: boolean }>({ on: false, integration: '', zone: '', proxied: true })
   const [advanced, setAdvanced] = useState(false)
+  const [tlsOpen, setTlsOpen] = useState(!!site)
+  const [tlsTouched, setTlsTouched] = useState(!!site)
+  const [access, setAccess] = useState<AccessChoice | null>(null)
+  const [monitor, setMonitor] = useState(true)
+  const [newProject, setNewProject] = useState(false)
   const cands = useApi<{ items: Candidate[] }>(`/api/v1/hosts/${host}/sites/targets`, [host])
   const natives = useApi<{ items: { name: string; kind?: string; version: string; port?: number }[] }>(`/api/v1/hosts/${host}/native`, [host])
   const integ = useApi<{ items: Integration[] }>('/api/v1/integrations')
   const certs = useApi<{ items: CertRow[] }>('/api/v1/certs')
-  const ddns = useApi<{ items: { host: string; name: string; enabled: boolean; last_error?: string }[]; wharf?: { items: { domain: string }[] } }>(!site ? '/api/v1/ddns' : null)
-  const ddnsName = ddns.data?.items.find((d) => d.host === host && d.enabled && !d.last_error)?.name ?? ddns.data?.wharf?.items[0]?.domain
-  const pub = useApi<{ ipv4?: string }>(!site ? `/api/v1/hosts/${host}/public-ip` : null, [host])
   const cf = (integ.data?.items ?? []).filter((i) => i.kind === 'cloudflare')
-  const zones = useApi<{ items: { id: string; name: string }[] }>(publish.on && publish.integration ? `/api/v1/integrations/${publish.integration}/zones` : null, [publish.integration, publish.on])
   const primary = domains[0] ?? ''
+  const isLocal = isLocalName(primary)
 
-  // live DNS check (debounced)
+  // the certificate follows the way in, until the person picks one themselves
   useEffect(() => {
-    setDnsCheck(null)
-    if (!/\./.test(primary) || primary.startsWith('*.')) return
-    const id = setTimeout(() => {
-      get<DiagLayer>(`/api/v1/hosts/${host}/dns-check?name=${encodeURIComponent(primary)}`).then(setDnsCheck).catch(() => {})
-    }, 600)
-    return () => clearTimeout(id)
-  }, [primary, host])
+    if (tlsTouched || site) return
+    const want: TLSMode = isLocal || access?.mode === 'tunnel' || access?.mode === 'lan' ? 'internal' : 'auto'
+    if (s.tls.mode !== want) setS((cur) => ({ ...cur, tls: { mode: want } }))
+  }, [access?.mode, isLocal, tlsTouched, site]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // a matching zone for the publish option
-  useEffect(() => {
-    if (!publish.on || !zones.data) return
-    const z = zones.data.items.filter((z) => primary === z.name || primary.endsWith('.' + z.name)).sort((a, b) => b.name.length - a.name.length)[0]
-    if (z && z.id !== publish.zone) setPublish((p) => ({ ...p, zone: z.id }))
-  }, [zones.data, primary, publish.on, publish.zone])
-
+  const watch = !site && monitor && !isLocal && access?.mode !== 'lan'
   const set = (f: (x: Site) => void) => setS((cur) => { const n = structuredClone(cur); f(n); return n })
   const tgt = s.target
   const params = useMemo(() => {
     const p: Record<string, unknown> = { ...s, domains }
     if (tgt.type === 'address') p.target = { ...tgt, upstreams }
     if (!site) delete p.id
-    if (!site && publish.on && publish.integration && publish.zone && pub.data?.ipv4) {
-      p.dns = { integration: publish.integration, zone_id: publish.zone, type: 'A', content: pub.data.ipv4, proxied: publish.proxied }
-    }
+    if (!site && access && primary) p.access = access
+    if (!site && watch) p.watch = true // the uptime check is part of the same change
     return p
-  }, [s, domains, upstreams, tgt, site, publish, pub.data])
+  }, [s, domains, upstreams, tgt, site, access, primary, watch])
 
   const [cms, setCms] = useState<'blank' | 'wordpress' | 'typecho' | 'discuz'>('blank')
   const [cmsDb, setCmsDb] = useState(0)
   const submit = () => run(site ? 'site.update' : 'site.create', params, {
     host, onDone: (c) => {
       onDone(); onClose()
-      // a new PHP site: put the chosen app (or a test page) into it right away
       const id = (c.result as { id?: number } | undefined)?.id
+      // a new PHP site: put the chosen app (or a test page) into it right away
       if (!site && tgt.type === 'php' && id) run('site.cms', { id, app: cms, ...(cms !== 'blank' ? { db: cmsDb } : {}) }, { host })
     },
   })
-  const isLocal = /\.(lan|local|home\.arpa|internal)$/.test(primary)
 
   const tlsOptions: { value: TLSMode; title: string; sub: string }[] = [
     { value: 'auto', title: t('sites.tls_auto'), sub: t('sites.tls_auto_sub') },
@@ -101,67 +97,57 @@ export function NewSiteDialog({ site, preset, domains: presetDomains, onClose, o
     { value: 'off', title: t('sites.tls_off'), sub: t('sites.tls_off_sub') },
   ]
 
+  // containers as a list of one line each; ports open when the container is chosen
+  const containerItems: PickItem[] = (cands.data?.items ?? []).map((c) => {
+    const used = (c.used_by ?? []).filter((d) => !site?.domains.includes(d))
+    return {
+      id: c.container, title: c.container, sub: c.image, search: c.project,
+      other: c.role !== undefined && c.role !== 'web',
+      badge: c.role && c.role !== 'web' ? <Pill>{t('sites.role_' + c.role)}</Pill> : undefined,
+      warn: used.length ? t('sites.used_by', { site: used.join(', ') }) : c.ports.length === 0 ? t('sites.no_ports') : undefined,
+      options: c.ports.map((p) => ({ id: String(p), label: String(p), recommended: p === c.recommended })),
+    }
+  })
+  const steps: Step[] = site ? [] : [
+    { key: 'site', text: t('sites.step_site', { name: primary || '…', target: targetText({ ...s, target: tgt.type === 'address' ? { ...tgt, upstreams } : tgt, domains } as Site) || t('sites.target_pending') }) },
+    ...(access && primary ? [{ key: 'access', text: t('sites.step_access_' + access.mode, { target: access.ddns ?? access.ip ?? '' }) }] : []),
+    ...(access?.open_ports && access.mode !== 'tunnel' && access.mode !== 'lan' ? [{ key: 'ports', text: t('sites.step_ports') }] : []),
+    { key: 'tls', text: t('sites.step_tls_' + s.tls.mode) },
+    ...((access?.mode === 'tunnel' || access?.proxied) ? [{ key: 'realip', text: t('sites.step_realip') }] : []),
+    ...(!isLocal && access?.mode !== 'lan' ? [{ key: 'monitor', text: t('sites.step_monitor'), optional: true, on: monitor }] : []),
+  ]
+
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} wide title={site ? t('sites.edit_title', { domain: site.domains[0] }) : t('sites.new_title')}
       description={site ? undefined : t('sites.new_hint')}
       footer={<>
         <Button className="ml-auto" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" onClick={submit} disabled={!primary}>{site ? t('sites.save') : t('sites.create')}</Button>
+        <Button variant="primary" onClick={submit} disabled={!primary || (!site && !targetText({ ...s, target: tgt.type === 'address' ? { ...tgt, upstreams } : tgt } as Site))}>{site ? t('sites.save') : t('sites.create')}</Button>
       </>}>
       <div className="space-y-4 px-4 py-3 text-[13.5px]">
-        <Field label={t('sites.domains')} hint={t('sites.domains_hint')}>
+        <Field label={<><Num n={1} />{t('sites.domains')}</>} hint={t('sites.domains_hint')}>
           <TagInput value={doms} onChange={setDoms} draft={domDraft} onDraft={setDomDraft} primary primaryLabel={t('sites.primary')} makePrimaryLabel={t('sites.make_primary')}
             invalid={(d) => !/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i.test(d)}
             placeholder="shop.example.com" ariaLabel={t('sites.domains')} autoFocus={!site} />
-          <div className="mt-1.5"><DomainDNS host={host} names={domains} manage={can(user, 'sites.manage')} /></div>
-          {dnsCheck && dnsCheck.status !== 'ok' && ddnsName && <p className="mt-1 text-[12.5px] text-mute">{t('sites.cname_to_ddns', { name: primary, ddns: ddnsName })}</p>}
-        </Field>
-
-        <Field label={t('sites.note')} hint={t('sites.note_hint')}>
-          <Input value={s.options.note ?? ''} maxLength={60} placeholder={t('sites.note_ph')} onChange={(e) => { const v = e.target.value; set((x) => { x.options.note = v }) }} />
         </Field>
 
         <div>
-          <div className="mb-1.5 text-[12.5px] font-semibold">{t('sites.target')}</div>
+          <div className="mb-1.5 text-[12.5px] font-semibold"><Num n={2} />{t('sites.target')}</div>
           <Segmented<TargetType> value={tgt.type} onChange={(v) => set((x) => { x.target = { type: v } })} options={[
-            { value: 'project', label: t('sites.target_project') }, { value: 'container', label: t('sites.target_container') }, { value: 'address', label: t('sites.target_address') },
+            { value: 'container', label: t('sites.target_container') }, { value: 'project', label: t('sites.target_project') }, { value: 'address', label: t('sites.target_address') },
             { value: 'static', label: t('sites.target_static') }, { value: 'php', label: 'PHP' }, { value: 'redirect', label: t('sites.target_redirect') }]} />
           <div className="mt-2">
-            {tgt.type === 'project' && (
-              <div className="space-y-1 rounded-[var(--radius-box)] border border-line p-1">
-                {(natives.data?.items ?? []).length === 0 && <p className="p-2 text-mute">{t('sites.no_projects')}</p>}
-                {(natives.data?.items ?? []).map((n) => (
-                  <button key={n.name} type="button" onClick={() => set((x) => { x.target = { type: 'project', project: n.name } })}
-                    className={cx('flex w-full items-center gap-2 rounded px-2 py-1.5 text-left', tgt.project === n.name ? 'bg-tint' : 'hover:bg-soft')}>
-                    <b className="font-semibold">{n.name}</b><span className="text-[12px] text-mute">{langOf(n.kind)} {n.version}{n.port ? '' : ' · ' + t('native.not_deployed')}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+            {tgt.type === 'project' && <>
+              <PickList searchPlaceholder={t('sites.search_targets')} otherLabel={(n) => t('sites.other_targets', { n })}
+                empty={<span>{t('sites.no_projects_here')} <Button size="sm" onClick={() => setNewProject(true)}>{t('sites.new_project')}</Button></span>}
+                items={(natives.data?.items ?? []).map((n) => ({ id: n.name, title: n.name, sub: `${langOf(n.kind)} ${n.version}`, warn: n.port ? undefined : t('native.not_deployed') }))}
+                value={tgt.project ? { id: tgt.project } : undefined} onChange={(v) => set((x) => { x.target = { type: 'project', project: v.id } })} />
+              {newProject && <NativeWizard onClose={() => setNewProject(false)} onOpen={(name) => { setNewProject(false); void natives.reload(); set((x) => { x.target = { type: 'project', project: name } }) }} />}
+            </>}
             {tgt.type === 'container' && (
-              <div className="max-h-64 space-y-1 overflow-auto rounded-[var(--radius-box)] border border-line p-1">
-                {cands.data?.items.length === 0 && <p className="p-2 text-mute">{t('sites.no_containers')}</p>}
-                {cands.data?.items.map((c) => {
-                  const used = (c.used_by ?? []).filter((d) => !site?.domains.includes(d))
-                  return (
-                    <div key={c.container} className={cx('rounded px-2 py-1.5', tgt.container === c.container && 'bg-tint')}>
-                      <div className="flex items-baseline gap-2">
-                        <b className="font-semibold">{c.container}</b>
-                        <span className="truncate text-[12px] text-mute">{c.image}</span>
-                        {used.length > 0 && <span className="ml-auto text-[12px] text-warn">{t('sites.used_by', { site: used.join(', ') })}</span>}
-                      </div>
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {c.ports.map((p) => (
-                          <button key={p} type="button" onClick={() => set((x) => { x.target = { type: 'container', container: c.container, port: p } })}
-                            className={cx('num rounded border px-1.5 text-[12px]', tgt.container === c.container && tgt.port === p ? 'border-acc bg-acc text-white' : 'border-line hover:border-acc')}>{p}</button>
-                        ))}
-                        {(c.loopback ?? []).map((p) => <span key={'l' + p} className="num rounded border border-dashed border-line px-1.5 text-[12px] text-mute" title={t('sites.loopback_hint')}>{p} · 127.0.0.1</span>)}
-                        {c.ports.length === 0 && <span className="text-[12px] text-mute">{t('sites.no_ports')}</span>}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
+              <PickList items={containerItems} searchPlaceholder={t('sites.search_targets')} otherLabel={(n) => t('sites.other_targets', { n })} empty={t('sites.no_containers')}
+                value={tgt.container ? { id: tgt.container, option: tgt.port ? String(tgt.port) : undefined } : undefined}
+                onChange={(v) => set((x) => { x.target = { type: 'container', container: v.id, port: v.option ? Number(v.option) : undefined, scheme: x.target.scheme } })} />
             )}
             {tgt.type === 'address' && <Field label={t('sites.upstreams')} hint={t('sites.upstreams_hint')}>
               <TagInput value={ups} onChange={setUps} draft={upDraft} onDraft={setUpDraft} placeholder="127.0.0.1:3000" ariaLabel={t('sites.upstreams')} />
@@ -186,23 +172,35 @@ export function NewSiteDialog({ site, preset, domains: presetDomains, onClose, o
         </div>
 
         <div>
-          <div className="mb-1.5 text-[12.5px] font-semibold">{t('sites.tls')}</div>
-          <div className="grid gap-1.5 sm:grid-cols-5">
+          <div className="mb-1.5 text-[12.5px] font-semibold"><Num n={3} />{t('sites.access')}</div>
+          {site ? <p className="text-[12.5px] text-mute">{t('sites.access_on_page')}</p>
+            : primary ? <AccessPicker host={host} names={domains} value={access} onChange={setAccess} />
+              : <p className="text-[12.5px] text-mute">{t('sites.access_after_name')}</p>}
+        </div>
+
+        <div>
+          <div className="mb-1.5 flex items-center gap-2 text-[12.5px] font-semibold"><Num n={4} />{t('sites.tls')}
+            {!tlsOpen && <span className="font-normal text-mute">{t('sites.tls_' + s.tls.mode)} · {t('sites.tls_' + s.tls.mode + '_sub')}</span>}
+            {!tlsOpen && <button type="button" className="font-normal text-acc hover:underline" onClick={() => setTlsOpen(true)}>{t('sites.change')}</button>}
+          </div>
+          {tlsOpen && <div className="grid gap-1.5 sm:grid-cols-5">
             {tlsOptions.map((o) => (
-              <button key={o.value} type="button" onClick={() => set((x) => { x.tls = { mode: o.value } })}
+              <button key={o.value} type="button" onClick={() => { setTlsTouched(true); set((x) => { x.tls = { mode: o.value } }) }}
                 className={cx('rounded-[var(--radius-box)] border px-2 py-1.5 text-left', s.tls.mode === o.value ? 'border-acc bg-tint' : 'border-line hover:border-acc')}>
                 <div className="text-[13px] font-semibold">{o.title}</div>
                 <div className="text-[11.5px] text-mute">{o.sub}</div>
               </button>
             ))}
-          </div>
+          </div>}
           {s.tls.mode === 'auto' && isLocal && <p className="mt-1 text-[12.5px] text-warn">{t('sites.tls_auto_local')}</p>}
-          {s.tls.mode === 'dns' && <div className="mt-2">
-            {cf.length === 0 && (integ.data?.items ?? []).length === 0 ? <Notice tone="warn">{t('sites.no_dns_account')}</Notice> : (
+          {s.tls.mode === 'dns' && <div className="mt-2 space-y-2">
+            {(integ.data?.items ?? []).length > 0 && (
               <Select value={s.tls.dns ?? ''} onChange={(e) => set((x) => { x.tls.dns = e.target.value })} aria-label={t('sites.dns_account')}>
                 <option value="">{t('sites.dns_account')}</option>
                 {integ.data?.items.map((i) => <option key={i.id} value={i.id}>{i.name} ({i.kind})</option>)}
               </Select>)}
+            {cf.length === 0 && (integ.data?.items ?? []).length === 0 && <InlineCreate label={t('sites.add_dns_account')} onCreated={() => void integ.reload()}>
+              {(done) => <DnsAccountForm onDone={done} />}</InlineCreate>}
           </div>}
           {s.tls.mode === 'custom' && <Select className="mt-2" value={String(s.tls.cert_id ?? '')} onChange={(e) => set((x) => { x.tls.cert_id = Number(e.target.value) })} aria-label={t('sites.cert')}>
             <option value="">{t('sites.cert')}</option>
@@ -210,7 +208,11 @@ export function NewSiteDialog({ site, preset, domains: presetDomains, onClose, o
           </Select>}
         </div>
 
-        {!site && !isLocal && <p className="text-[12px] text-mute">{t('sites.public_later')}</p>}
+        <Field label={t('sites.note')} hint={t('sites.note_hint')}>
+          <Input value={s.options.note ?? ''} maxLength={60} placeholder={t('sites.note_ph')} onChange={(e) => { const v = e.target.value; set((x) => { x.options.note = v }) }} />
+        </Field>
+
+        <StepsSummary title={<><Num n={5} />{t('sites.will_do')}</>} steps={steps} onToggle={(k, on) => k === 'monitor' && setMonitor(on)} />
 
         <div>
           <button type="button" className="text-[12.5px] text-acc hover:underline" onClick={() => setAdvanced(!advanced)}>{advanced ? t('sites.hide_options') : t('sites.show_options')}</button>
@@ -221,6 +223,8 @@ export function NewSiteDialog({ site, preset, domains: presetDomains, onClose, o
     </Dialog>
   )
 }
+
+const Num = ({ n }: { n: number }) => <span className="mr-1.5 inline-grid size-4 place-items-center rounded-full bg-tint text-[10.5px] font-semibold text-acc">{n}</span>
 
 // SiteOptions: the less common settings, grouped.
 function SiteOptions({ s, set }: { s: Site; set: (f: (x: Site) => void) => void }) {
@@ -327,6 +331,7 @@ function PhpTarget({ php, native, rootSub, onRootSub, onPhp, app, onApp, db, onD
   const nativeVers = (nrts.data?.items ?? []).filter((r) => r.installed).map((r) => r.version)
   const dbs = useApi<{ items: { id: number; name: string; engine: string }[] }>(`/api/v1/hosts/${host}/databases`, [host])
   const installed = (rts.data?.items ?? []).filter((r) => r.installed)
+  const [dbNew, setDbNew] = useState(false)
   const mysql = (dbs.data?.items ?? []).filter((d) => d.engine === 'mysql' || d.engine === 'mariadb')
   // a native runtime first (each site gets its own sandboxed PHP), else a container one
   useEffect(() => {
@@ -350,7 +355,9 @@ function PhpTarget({ php, native, rootSub, onRootSub, onPhp, app, onApp, db, onD
       <p className="text-[12px] text-mute">{native ? t('phps.native_pick_hint') : t('phps.container_pick_hint')}</p>
       {!editing && <>
         <Segmented value={app as 'blank' | 'wordpress' | 'typecho' | 'discuz'} onChange={onApp} options={[{ value: 'blank', label: t('php.app_blank') }, { value: 'wordpress', label: 'WordPress' }, { value: 'typecho', label: 'Typecho' }, { value: 'discuz', label: 'Discuz!' }]} />
-        {app !== 'blank' && (mysql.length === 0 ? <p className="text-[12.5px] text-warn">{t('php.need_db')}</p> :
+        {app !== 'blank' && (mysql.length === 0 ? <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-warn">{t('php.need_db')}
+          <Button size="sm" onClick={() => setDbNew(true)}>{t('php.install_db')}</Button>
+          {dbNew && <NativeInstallDialog onClose={() => { setDbNew(false); void dbs.reload() }} />}</div> :
           <div className="flex items-center gap-2 text-[13px]"><span className="text-mute">{t('php.db')}</span>
             <Select value={String(db)} onChange={(e) => onDb(Number(e.target.value))}>{mysql.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></div>)}
         <p className="text-[12px] text-mute">{t('php.hint_' + app)}</p>

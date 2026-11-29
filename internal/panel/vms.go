@@ -439,6 +439,13 @@ func init() {
 			}
 			a.db.Exec(`DELETE FROM vm_secrets WHERE host=? AND name=?`, env.Host, p.Name)
 			a.unrelate(env.Host, change.Object{Type: "host", ID: env.Host}, change.Object{Type: "vm", ID: p.Name}, "manages")
+			// the saved remote-desktop connections made for it go too
+			for _, c := range a.rdConns() {
+				if c.Name == p.Name && c.System == "" {
+					a.db.Exec(`DELETE FROM rd_connections WHERE id=?`, c.ID)
+					env.Log("removed the remote-desktop connection %q", c.Name)
+				}
+			}
 			return nil, nil, nil
 		},
 	})

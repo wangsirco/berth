@@ -24,6 +24,9 @@ import { SyncButton } from './Sync'
 import { ShareDialog } from './ShareDialog'
 import { runQueue, uploadFile } from './Upload'
 
+
+// the folders people actually look for, one click each
+const PLACES: [string, string][] = [['/srv/berth/caddy/sites', 'sites'], ['/srv/apps', 'apps'], ['/srv/code', 'code'], ['/srv/berth/backups', 'backups'], ['/home', 'home'], ['/', 'root']]
 export interface Entry { name: string; path: string; dir: boolean; link?: boolean; link_target?: string; size: number; mtime: number; mode: string; perm: string; owner: string; group: string }
 
 const join = (dir: string, name: string) => (dir === '/' ? '' : dir) + '/' + name
@@ -133,6 +136,12 @@ export default function FilesPage() {
         <div className={cx('rounded-[var(--radius-box)] border px-3.5 py-2 text-[12.5px]', l.danger ? 'border-warn/50 bg-warn/10' : 'border-line bg-soft')}>
           <b className="font-semibold">{t('flabel.' + l.key, { name: l.arg ?? '' })}</b>：{t('flabel.' + l.key + '_d', { name: l.arg ?? '' })}{l.danger ? ' ' + t('flabel.danger_d') : ''}
         </div>) })()}
+      <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]" data-files-places>
+        <span className="text-mute">{t('files.places')}</span>
+        {PLACES.filter(([p]) => !roots.length || roots.includes('/') || roots.some((r) => p.startsWith(r))).map(([p, k]) => (
+          <button key={p} type="button" onClick={() => go(p)} className={cx('rounded-full border px-2.5 py-0.5', path === p ? 'border-acc bg-tint text-acc' : 'border-line hover:border-acc')}>{t('files.place_' + k)}</button>
+        ))}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-0.5" data-files-nav>
           <Button size="sm" variant="ghost" disabled={hist.i === 0} onClick={() => step(-1)} aria-label={t('files.back')} title={t('files.back')}><ArrowLeft className="size-4" /></Button>

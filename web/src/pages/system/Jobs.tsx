@@ -13,6 +13,10 @@ import { datetime } from '@/lib/format'
 import { useApi } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
 import { useEvents } from '@/lib/useEvents'
+import { describeCron } from '@/lib/cron'
+
+// firstCommand: the first line of a script that actually does something.
+const firstCommand = (s: string) => s.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#')) ?? ''
 
 interface Action { type: 'script' | 'change'; script?: string; user?: string; timeout?: number; kind?: string; params?: unknown }
 interface Run { id: number; job_id: number; started_at: number; ms: number; status: string; code: number; trigger: string; change_id?: string; output?: string }
@@ -44,17 +48,17 @@ export function Jobs() {
   return (
     <div className="space-y-4">
       <Box title={t('jobs.title')} count={d.data.items.length} right={manage && <Button size="sm" variant="primary" onClick={() => setEdit('new')}><Plus className="size-3.5" />{t('jobs.add')}</Button>}>
-        {d.data.items.length === 0 && <Empty title={t('jobs.empty')}>{t('jobs.empty_hint')}</Empty>}
+        {d.data.items.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setEdit('new')}><Plus className="size-3.5" />{t('jobs.add')}</Button> : undefined} title={t('jobs.empty')}>{t('jobs.empty_hint')}</Empty>}
         {d.data.items.map((j) => (
           <Row key={j.id} onClick={() => setRuns(j)}>
             <Dot state={j.enabled ? runTone(j.last?.status) : 'off'} />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 text-[13px] font-semibold"><span className="truncate">{j.name}</span>{!j.enabled && <Pill>{t('jobs.paused')}</Pill>}</div>
               <div className="num truncate text-[12px] text-mute">
-                {j.action.type === 'script' ? `${j.action.user || 'root'} $ ${(j.action.script ?? '').split('\n')[0]}` : t('jobs.does', { kind: t('kind.' + j.action.kind) })}
+                {j.action.type === 'script' ? `${j.action.user || 'root'} $ ${firstCommand(j.action.script ?? '')}` : t('jobs.does', { kind: t('kind.' + j.action.kind) })}
               </div>
             </div>
-            <span className="num w-32 text-[12px] text-mute max-md:hidden" title={t('jobs.expr')}>{j.cron}</span>
+            <span className="w-32 text-[12px] text-mute max-md:hidden" title={j.cron}>{describeCron(j.cron, t)}</span>
             <span className="w-36 text-[12px] max-sm:hidden">{j.next ? t('jobs.next', { at: datetime(j.next) }) : '—'}</span>
             <span className="w-36 text-[12px] text-mute max-lg:hidden">{j.last ? `${t('jobs.st_' + j.last.status)} · ${datetime(j.last.started_at)}` : t('jobs.never')}</span>
             <span className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -75,7 +79,7 @@ export function Jobs() {
           {!showSys ? <div className="px-4 py-2.5 text-[12.5px] text-mute">{t('jobs.system_hint')}</div> : <>
             {sys.entries.map((e, i) => (
               <div key={'c' + i} className="flex items-center gap-3 border-b border-line px-4 py-1.5 text-[12.5px] last:border-b-0">
-                <span className="num w-32 shrink-0">{e.schedule}</span>
+                <span className="w-32 shrink-0" title={e.schedule}>{describeCron(e.schedule, t)}</span>
                 <span className="w-16 shrink-0 text-mute">{e.user}</span>
                 <span className="num min-w-0 flex-1 truncate" title={e.command}>{e.command}</span>
                 <span className="num w-40 truncate text-[11.5px] text-mute max-md:hidden">{e.source}</span>
@@ -173,7 +177,7 @@ function JobDialog({ job, onClose }: { job: Job | null; onClose: () => void }) {
               {preset === 'hourly' && <><span>{t('jobs.at_minute')}</span><Input className="w-20" type="number" min={0} max={59} value={Number(time.split(':')[1])} onChange={(e) => setTime('00:' + String(Math.min(59, Math.max(0, Number(e.target.value)))).padStart(2, '0'))} /></>}
               {(preset === 'daily' || preset === 'weekly' || preset === 'monthly') && <Input className="w-28" type="time" value={time} onChange={(e) => setTime(e.target.value)} />}
               {preset === 'custom' && <Input className="num w-56" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="*/30 * * * *" />}
-              <span className="num text-[12px] text-mute">{cron}</span>
+              <span className="text-[12px] text-mute" title={cron}>{describeCron(cron, t)}</span>
             </div>
           </div>
         </Field>

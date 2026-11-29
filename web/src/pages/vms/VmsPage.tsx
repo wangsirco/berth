@@ -419,7 +419,7 @@ function VmOverview({ items, usage }: { items: Inst[]; usage: UsageMap }) {
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
         <Box title={t('vmu.cpu_chart')} right={<span className="text-[12px] text-mute">{t('vmu.last_10m')}</span>}>
-          <div className="space-y-2 px-4 py-3"><LineChart label={t('vmu.cpu_chart')} series={cpuSeries} fmt={(v) => t('vmu.cores_v', { v: cores(v) })} /><Legend items={cpuSeries} /></div>
+          <div className="space-y-2 px-4 py-3"><LineChart label={t('vmu.cpu_chart')} series={cpuSeries} max={1} fmt={(v) => t('vmu.cores_v', { v: cores(v) })} /><Legend items={cpuSeries} /></div>
         </Box>
         <Box title={t('vmu.mem_chart')} right={<span className="text-[12px] text-mute">{t('vmu.last_10m')}</span>}>
           <div className="space-y-2 px-4 py-3"><LineChart label={t('vmu.mem_chart')} series={memSeries} fmt={(v) => bytes(v)} /><Legend items={memSeries} /></div>

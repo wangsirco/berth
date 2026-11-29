@@ -366,4 +366,10 @@ var migrations = []string{
 	`ALTER TABLE plugin_keys ADD COLUMN publisher TEXT NOT NULL DEFAULT '';
 	 CREATE TABLE store_third_party (id TEXT PRIMARY KEY, manifest TEXT NOT NULL, signer TEXT NOT NULL DEFAULT '', sig TEXT NOT NULL DEFAULT '',
 		cert TEXT NOT NULL DEFAULT '', added_by TEXT NOT NULL DEFAULT '', added_at INTEGER NOT NULL)`,
+	// v57: 同一件事反复发生时合并成一条提醒（记次数和最近一次），并把以前重复的历史合并
+	`ALTER TABLE alert_events ADD COLUMN count INTEGER NOT NULL DEFAULT 1;
+	 ALTER TABLE alert_events ADD COLUMN last_at INTEGER NOT NULL DEFAULT 0;
+	 UPDATE alert_events SET count = (SELECT COUNT(*) FROM alert_events e2 WHERE e2.key = alert_events.key AND e2.id <= alert_events.id),
+		last_at = started WHERE id IN (SELECT MAX(id) FROM alert_events GROUP BY key);
+	 DELETE FROM alert_events WHERE state = 'resolved' AND id NOT IN (SELECT MAX(id) FROM alert_events GROUP BY key)`,
 }

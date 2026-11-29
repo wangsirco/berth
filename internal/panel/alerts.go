@@ -139,6 +139,8 @@ type alertEvent struct {
 	State      string         `json:"state"` // firing | resolved
 	Started    int64          `json:"started"`
 	ResolvedAt int64          `json:"resolved_at,omitempty"`
+	Count      int            `json:"count,omitempty"`   // how many times it happened (merged)
+	LastAt     int64          `json:"last_at,omitempty"` // the latest time
 	Title      string         `json:"title,omitempty"`
 	Message    string         `json:"message,omitempty"`
 }
@@ -150,12 +152,25 @@ func (a *App) fire(rule alertRule, subject, host string, params map[string]any) 
 	}
 	key := rule.Key + ":" + subject
 	var id int64
+	pj, _ := json.Marshal(params)
 	if a.db.QueryRow(`SELECT id FROM alert_events WHERE key=? AND state='firing'`, key).Scan(&id) == nil {
+		a.db.Exec(`UPDATE alert_events SET params=? WHERE id=?`, string(pj), id) // keep the text current (days left, …)
 		return
 	}
-	pj, _ := json.Marshal(params)
-	res, err := a.db.Exec(`INSERT INTO alert_events(key, rule, category, severity, host, params, state, started) VALUES(?,?,?,?,?,?, 'firing', ?)`,
-		key, rule.Key, rule.Category, rule.Severity, host, string(pj), time.Now().Unix())
+	now := time.Now().Unix()
+	// the same thing again within a day: reopen that entry and count it, rather than
+	// add one more line (and one more notification)
+	var prev int64
+	if a.db.QueryRow(`SELECT id FROM alert_events WHERE key=? AND state='resolved' AND resolved_at > ? ORDER BY id DESC LIMIT 1`, key, now-86400).Scan(&prev) == nil {
+		a.db.Exec(`UPDATE alert_events SET state='firing', resolved_at=NULL, params=?, count=count+1, last_at=? WHERE id=?`, string(pj), now, prev)
+		var started int64
+		var count int
+		a.db.QueryRow(`SELECT started, count FROM alert_events WHERE id=?`, prev).Scan(&started, &count)
+		a.hub.publish(event{Type: "alert", Data: alertEvent{ID: prev, Key: key, Rule: rule.Key, Category: rule.Category, Severity: rule.Severity, Host: host, Params: params, State: "firing", Started: started, Count: count, LastAt: now}})
+		return
+	}
+	res, err := a.db.Exec(`INSERT INTO alert_events(key, rule, category, severity, host, params, state, started, last_at) VALUES(?,?,?,?,?,?, 'firing', ?, ?)`,
+		key, rule.Key, rule.Category, rule.Severity, host, string(pj), now, now)
 	if err != nil {
 		return
 	}
@@ -364,11 +379,17 @@ func (a *App) evaluate(ctx context.Context) {
 			ds = append(ds, d)
 		}
 		rows.Close()
+		ignored := splitList(a.setting("domains.ignore_expiry"))
 		for _, d := range ds {
 			days := int(time.Until(time.Unix(d.exp, 0)).Hours() / 24)
-			if days < int(r.Value) {
+			switch {
+			case contains(ignored, d.root):
+				a.resolve(r.Key, d.root)
+			case days < 0: // already gone: say so, not "-51 days left"
+				a.fire(r, d.root, "local", map[string]any{"name": d.root, "date": time.Unix(d.exp, 0).Format("2006-01-02"), "variant": "expired"})
+			case days < int(r.Value):
 				a.fire(r, d.root, "local", map[string]any{"name": d.root, "days": days})
-			} else {
+			default:
 				a.resolve(r.Key, d.root)
 			}
 		}
@@ -468,8 +489,13 @@ func (a *App) dispatcher() *dispatcher {
 var groupWindow = 8 * time.Second
 
 func (a *App) eventText(ev alertEvent, locale string) (string, string) {
-	title := T(locale, "alert."+ev.Rule, ev.Params)
-	body := T(locale, "alert."+ev.Rule+".body", ev.Params)
+	key := "alert." + ev.Rule
+	if v, _ := ev.Params["variant"].(string); v != "" {
+		key += "." + v // e.g. alert.domain_expiring.expired
+	}
+	params := a.readableAlertParams(ev.Host, locale, ev.Params)
+	title := T(locale, key, params)
+	body := T(locale, key+".body", params)
 	if ev.State == "resolved" {
 		title = T(locale, "alert.resolved", map[string]any{"title": title})
 		mins := max(1, int((ev.ResolvedAt-ev.Started+59)/60))
@@ -479,6 +505,43 @@ func (a *App) eventText(ev alertEvent, locale string) (string, string) {
 		body = "[" + ev.Host + "] " + body
 	}
 	return title, body
+}
+
+// readableAlertParams puts words where the stored parameters hold codes: the object a
+// visitor reached ("site:4" → its domain) and why it was scored ("rep,scans" → reasons).
+func (a *App) readableAlertParams(host, locale string, p map[string]any) map[string]any {
+	obj, _ := p["object"].(string)
+	why, _ := p["why"].(string)
+	if !strings.Contains(obj, ":") && (why == "" || why == "quiet") {
+		return p
+	}
+	out := make(map[string]any, len(p))
+	for k, v := range p {
+		out[k] = v
+	}
+	if strings.Contains(obj, ":") {
+		h := host
+		if h == "" {
+			h = "local"
+		}
+		out["object"] = a.objectName(h, obj)
+	}
+	if why != "" && why != "quiet" {
+		var words []string
+		for _, c := range strings.Split(why, ",") {
+			if w := T(locale, "sec.why_"+c, nil); w != "sec.why_"+c {
+				words = append(words, w)
+			} else {
+				words = append(words, c)
+			}
+		}
+		sep := "、"
+		if locale == "en" {
+			sep = ", "
+		}
+		out["why"] = strings.Join(words, sep)
+	}
+	return out
 }
 
 func (a *App) notifyEvent(rule alertRule, ev alertEvent) {
@@ -788,7 +851,7 @@ func init() {
 }
 
 func (a *App) handleAlerts(w http.ResponseWriter, r *http.Request) {
-	q := `SELECT id, key, rule, category, severity, host, params, state, started, resolved_at FROM alert_events ORDER BY (state='firing') DESC, id DESC LIMIT 200`
+	q := `SELECT id, key, rule, category, severity, host, params, state, started, resolved_at, count, last_at FROM alert_events ORDER BY (state='firing') DESC, id DESC LIMIT 200`
 	rows, err := a.db.Query(q)
 	if err != nil {
 		a.fail(w, r, err)
@@ -801,7 +864,7 @@ func (a *App) handleAlerts(w http.ResponseWriter, r *http.Request) {
 		var ev alertEvent
 		var pj string
 		var res sql.NullInt64
-		rows.Scan(&ev.ID, &ev.Key, &ev.Rule, &ev.Category, &ev.Severity, &ev.Host, &pj, &ev.State, &ev.Started, &res)
+		rows.Scan(&ev.ID, &ev.Key, &ev.Rule, &ev.Category, &ev.Severity, &ev.Host, &pj, &ev.State, &ev.Started, &res, &ev.Count, &ev.LastAt)
 		ev.ResolvedAt = res.Int64
 		if !(u.Role == RoleSuper || len(u.Scope.Hosts) == 0 || contains(u.Scope.Hosts, ev.Host)) {
 			continue
@@ -923,7 +986,7 @@ func init() {
 		name := ""
 		host := "local"
 		a.db.QueryRow(`SELECT name, host FROM backup_jobs WHERE id=?`, job).Scan(&name, &host)
-		a.once(r, strconv.FormatInt(job, 10), host, map[string]any{"job": name, "kind": kind, "error": truncate(storeErr(err), 200)})
+		a.once(r, strconv.FormatInt(job, 10), host, map[string]any{"job": name, "kind": kind, "error": storeErr(err)})
 	}
 }
 

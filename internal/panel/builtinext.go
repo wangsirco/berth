@@ -57,8 +57,14 @@ func init() {
 	routeHooks = append(routeHooks, func(a *App, mux *http.ServeMux) {
 		mux.HandleFunc("GET /api/v1/hosts/{host}/extensions/builtin", a.authed("overview.view", func(w http.ResponseWriter, r *http.Request) {
 			host := r.PathValue("host")
-			edge, eerr := a.edgeStatus(r.Context(), host)
-			av, aerr := a.avState(r.Context(), host)
+			// the two lookups ask the agent separately; side by side they take half as long
+			var edge edgeStatus
+			var av agent.AVStatus
+			var eerr, aerr error
+			done := make(chan struct{})
+			go func() { edge, eerr = a.edgeStatus(r.Context(), host); close(done) }()
+			av, aerr = a.avState(r.Context(), host)
+			<-done
 			out := map[string]any{
 				"waf": map[string]any{"installed": eerr == nil && edge.WAF && edge.Running, "edge": edge.Installed && edge.Running, "image": edge.RunningImage, "sites": a.wafSites(host)},
 				"av":  map[string]any{"installed": aerr == nil && av.Installed, "db_date": av.DBDate, "jobs": a.avJobs(host)},

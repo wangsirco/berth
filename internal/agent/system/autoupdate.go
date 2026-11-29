@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type AutoUpdate struct {
@@ -152,6 +153,10 @@ func SetAutoUpdate(ctx context.Context, want AutoUpdate, log func(string)) error
 	}
 	drift.Track(drop, "autoupdate", "")
 	run(ctx, "systemctl", "daemon-reload")
+	// The timer catches up on a missed run (Persistent=true): one that has never run would
+	// install updates the moment it is switched on, not in the chosen window. Marking it as
+	// just run makes the first upgrade wait for the window.
+	markTimerRan(timer)
 	log("systemctl enable --now " + timer)
 	if out, err := run(ctx, "systemctl", "enable", "--now", timer); err != nil {
 		return errors.New(out)
@@ -159,3 +164,17 @@ func SetAutoUpdate(ctx context.Context, want AutoUpdate, log func(string)) error
 	run(ctx, "systemctl", "restart", timer)
 	return nil
 }
+
+// markTimerRan records "ran just now" for a persistent timer, so starting it does not
+// trigger a catch-up run.
+func markTimerRan(timer string) {
+	p := filepath.Join(timerStampDir, "stamp-"+timer)
+	os.MkdirAll(timerStampDir, 0o755)
+	if f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		f.Close()
+	}
+	now := time.Now()
+	os.Chtimes(p, now, now)
+}
+
+var timerStampDir = "/var/lib/systemd/timers"

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { Field, Input, Segmented, Textarea } from '@/components/ui/Field'
 import { ApiError, post } from '@/lib/api'
-import { useT } from '@/lib/i18n'
+import { usePick, useT } from '@/lib/i18n'
 
 type Source = 'caddyfile' | 'npm' | '1panel'
 interface Item { key: string; type: string; title: string; detail?: string; ok: boolean; reason?: string; kind?: string; params?: unknown }
@@ -16,6 +16,7 @@ interface Done { status: string; error?: string; id?: string }
 // and the other panel is left as it was.
 export function ImportDialog({ onClose, initial = 'caddyfile' }: { onClose: () => void; initial?: Source }) {
   const t = useT()
+  const pick = usePick()
   const { host } = useHost()
   const [src, setSrc] = useState<Source>(initial)
   const [text, setText] = useState('')
@@ -40,8 +41,8 @@ export function ImportDialog({ onClose, initial = 'caddyfile' }: { onClose: () =
     for (const it of (items ?? []).filter((i) => sel.has(i.key) && i.kind)) {
       setDone((d) => ({ ...d, [it.key]: { status: 'running' } }))
       try {
-        const c = await post<{ id: string; status: string; result?: { error?: { message?: string } } }>(`/api/v1/hosts/${host}/changes/${it.kind}`, it.params)
-        setDone((d) => ({ ...d, [it.key]: { status: c.status, id: c.id, error: c.result?.error?.message } }))
+        const c = await post<{ id: string; status: string; error_text?: Record<string, string> }>(`/api/v1/hosts/${host}/changes/${it.kind}`, it.params)
+        setDone((d) => ({ ...d, [it.key]: { status: c.status, id: c.id, error: pick(c.error_text) || undefined } }))
       } catch (e) { setDone((d) => ({ ...d, [it.key]: { status: 'failed', error: (e as ApiError).message } })) }
     }
     setBusy(false)

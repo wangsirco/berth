@@ -59,17 +59,27 @@ function toJSON(c: PublicKeyCredential): Json {
 }
 
 export class PasskeyCancelled extends Error {}
+// PasskeyUnavailable: the browser said no at once, without showing anything (embedded
+// browsers often cannot reach the system's passkeys). Not the person cancelling.
+export class PasskeyUnavailable extends Error {}
 const cancelled = (e: unknown) => e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'AbortError')
+// refused: a NotAllowedError faster than anyone could press Cancel
+const refusedAt = (e: unknown, started: number) => cancelled(e) && (e as DOMException).name === 'NotAllowedError' && performance.now() - started < 800
 
-export async function addPasskey(name: string) {
-  const b = await post<{ flow: string; options: Json }>('/api/v1/me/passkeys/begin', { name })
-  let cred: PublicKeyCredential
+async function ask<T>(f: () => Promise<T>): Promise<T> {
+  const started = performance.now()
   try {
-    cred = (await navigator.credentials.create({ publicKey: creationOptions(b.options) })) as PublicKeyCredential
+    return await f()
   } catch (e) {
+    if (refusedAt(e, started)) throw new PasskeyUnavailable()
     if (cancelled(e)) throw new PasskeyCancelled()
     throw e
   }
+}
+
+export async function addPasskey(name: string) {
+  const b = await post<{ flow: string; options: Json }>('/api/v1/me/passkeys/begin', { name })
+  const cred = await ask(async () => (await navigator.credentials.create({ publicKey: creationOptions(b.options) })) as PublicKeyCredential)
   return post(`/api/v1/me/passkeys/finish?flow=${b.flow}`, toJSON(cred))
 }
 
@@ -86,12 +96,6 @@ export function defaultPasskeyName() {
 // passkeyLogin: a discoverable sign-in, or (with a half-signed-in session) the second step.
 export async function passkeyLogin(remember = false) {
   const b = await post<{ flow: string; options: Json }>('/api/v1/auth/passkey/begin', {})
-  let cred: PublicKeyCredential
-  try {
-    cred = (await navigator.credentials.get({ publicKey: requestOptions(b.options) })) as PublicKeyCredential
-  } catch (e) {
-    if (cancelled(e)) throw new PasskeyCancelled()
-    throw e
-  }
+  const cred = await ask(async () => (await navigator.credentials.get({ publicKey: requestOptions(b.options) })) as PublicKeyCredential)
   return post<{ user: User; csrf: string }>(`/api/v1/auth/passkey/finish?flow=${b.flow}${remember ? '&remember=1' : ''}`, toJSON(cred))
 }

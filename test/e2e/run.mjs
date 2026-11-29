@@ -515,8 +515,7 @@ await spec('firewall', async () => {
 await spec('bans', async () => {
   const addr = '203.0.113.77' // TEST-NET-3: never a real visitor
   const inSet = () => sh('ssh', [HOST, 'nft list set inet berth ban_v4']).includes(addr)
-  await page.goto(`${BASE}/local/network`)
-  await click(text('封禁'))
+  await page.goto(`${BASE}/local/security?tab=bans`) // bans live on the security page now
   await waitText('防爆破已开启')
   const c = await change('ban.add', { addr, minutes: 60, reason: 'e2e' })
   assert(c.status === 'done', 'ban: ' + c.status)
@@ -529,15 +528,14 @@ await spec('bans', async () => {
 })
 
 await spec('access-waf', async () => {
-  await page.goto(`${BASE}/local/network`)
-  await click(text('访问记录'))
+  await page.goto(`${BASE}/local/network?tab=access`) // the old address still leads there
   await waitText('在线会话（所有人）')
   await waitText('当前会话')
   await waitText('登录记录')
   // the setup run signed in with a password and a code, then with a passkey
   await page.waitForFunction(() => document.body.innerText.includes('Passkey') && document.body.innerText.includes('新地址'), { timeout: 15000 })
   await page.screenshot({ path: OUT + 'network-access.png' })
-  await click('::-p-text(WAF)')
+  await page.goto(`${BASE}/local/security?tab=waf`)
   await waitText('还没有网站开启 WAF')
   await page.goto(`${BASE}/local/cloudflare`) // its own page now
   await waitText('连接 Cloudflare') // no account yet: the connect wizard
@@ -545,16 +543,14 @@ await spec('access-waf', async () => {
 
 await spec('traffic', async () => {
   const qdisc = () => sh('ssh', [HOST, `P=$(docker inspect -f '{{.State.Pid}}' ${CONTAINER}); for d in /sys/class/net/*; do [ "$(cat $d/ifindex)" = "$(cat /proc/$P/root/sys/class/net/eth0/iflink)" ] && tc qdisc show dev $(basename $d); done; true`])
-  await page.goto(`${BASE}/local/network`)
-  await click(text('流量'))
+  await page.goto(`${BASE}/local/network?tab=traffic`)
   await waitText('流量趋势')
   await waitText('当前入站连接')
   const c = await change('traffic.limit.set', { container: CONTAINER, down_kbit: 8000, up_kbit: 2000 })
   assert(c.status === 'done', 'limit: ' + c.status)
   const on = qdisc()
   assert(on.includes('htb') && on.includes('ingress'), 'no tc qdisc after limit: ' + on)
-  await page.reload()
-  await click(text('流量'))
+  await page.reload() // still on ?tab=traffic
   await waitText('限速 ↓8 Mbit/s ↑2 Mbit/s')
   await click(btn('修改限制'))
   await click(btn('取消限制'))
@@ -660,7 +656,7 @@ await spec('vms', async () => {
     await sleep(400)
   }
   await page.waitForFunction((a) => document.body.innerText.includes(a), { timeout: 20000 }, ip) // the list picks the address up by itself
-  await click(`::-p-xpath(//div[contains(@class,"font-semibold")][starts-with(normalize-space(.),"e2e-debian ")])`)
+  await click('[data-vm-card="e2e-debian"]') // the machines are cards now
   await waitText('ssh -J root@')
   await click('::-p-xpath(//*[@role="dialog"]//button[normalize-space(.)="终端"])') // the drawer's, not the rows' behind it
   await page.waitForSelector('.xterm-helper-textarea', { timeout: 15000 })
@@ -701,7 +697,7 @@ await spec('vm-screen', async () => {
   assert(en.status === 'done', 'screen enable on a running VM: ' + JSON.stringify(en.result ?? en.error ?? en))
   assert(sh('ssh', [HOST, 'incus list t-vnc -c s -f csv; incus config get t-vnc raw.qemu']).includes('RUNNING\n-vnc unix:/run/incus/t-vnc/vnc.sock'), 'not running with a screen')
   await page.goto(`${BASE}/local/vms`)
-  await click(`::-p-xpath(//div[contains(@class,"font-semibold")][starts-with(normalize-space(.),"t-vnc ")])`)
+  await click('[data-vm-card="t-vnc"]')
   // 画面 opens its own window
   const popped = new Promise((ok) => browser.once('targetcreated', (tg) => ok(tg)))
   await click('::-p-xpath(//*[@role="dialog"]//button[normalize-space(.)="画面"])')
@@ -871,9 +867,9 @@ await spec('native-app-ui', async () => {
     await click('[data-testid=confirm]:not([disabled])', 15000)
     for (let i = 0; i < 30 && on('test -e /srv/apps/vaultwarden/app || echo gone') !== 'gone'; i++) await sleep(1000)
     assert(on('test -e /srv/apps/vaultwarden/app || echo gone') === 'gone' && on('test -d /srv/apps/vaultwarden/data && echo y') === 'y', 'uninstalled, data kept')
-    // Docker templates moved under Docker
+    // container apps are a tab of the store
     await page.goto(`${BASE}/local/store`)
-    await waitText('模板', 15000)
+    await waitText('容器版应用', 15000)
   } finally {
     on('systemctl disable --now berth-native-vaultwarden 2>/dev/null; rm -f /etc/systemd/system/berth-native-vaultwarden.service; systemctl daemon-reload; rm -rf /srv/apps/vaultwarden; userdel app-vaultwarden 2>/dev/null; true')
   }
@@ -4257,6 +4253,35 @@ if (ONLY?.includes('native-langs')) await spec('native-langs', async () => {
   onHost(`rm -rf ${SRC}`)
 })
 
+await spec('site-access', async () => {
+  // a local name: the dialog picks "only inside" and the local certificate by itself, with
+  // one confirmation for everything; the site page then shows how it is reached
+  const D = 'access-e2e.berth.lan'
+  let id = 0
+  try {
+    await page.goto(`${BASE}/local/sites`)
+    await click(btn('＋ 新建站点'))
+    const box = await page.waitForSelector('::-p-aria([name="域名"][role="textbox"])', { visible: true })
+    await box.type(D + ' ')
+    await click(text('静态目录'))
+    await waitText('只在内网', 15000)
+    await waitText('点「创建」后会做这些')
+    await click(btn('创建站点'))
+    await click('[data-testid=confirm]:not([disabled])', 15000)
+    await page.waitForFunction(() => document.querySelectorAll('[role=dialog]').length === 0, { timeout: 20000 })
+    const s = (await api('/api/v1/hosts/local/sites')).body.items.find((x) => x.domains.includes(D))
+    id = s?.id ?? 0
+    assert(s && s.tls.mode === 'internal', 'local certificate chosen: ' + JSON.stringify(s?.tls))
+    const acc = (await api(`/api/v1/hosts/local/sites/${id}/access`)).body
+    assert(acc.mode === 'lan', 'detected as local: ' + acc.mode)
+    await page.goto(`${BASE}/local/sites/s/${id}?sec=access`)
+    await waitText('只在内网', 15000)
+    await page.screenshot({ path: OUT + 'site-access.png' })
+  } finally {
+    if (id) await change('site.delete', { id })
+  }
+})
+
 await spec('workbench', async () => {
   const onHost = (cmd) => sh('ssh', [HOST, cmd])
   const site = await change('site.create', { domains: ['home-e2e.berth.test'], tls: { mode: 'internal' }, target: { type: 'static' } })
@@ -4275,9 +4300,9 @@ await spec('workbench', async () => {
     // the card leads to the site
     await click('::-p-text(home-e2e.berth.test)')
     await page.waitForFunction(() => location.pathname.includes('/sites/s/'), { timeout: 10000 })
-    // the old dashboard now lives under 系统
+    // 系统 shows the machine itself; load and memory stay on the home page (linked from here)
     await page.goto(`${BASE}/local/system`)
-    await waitText('交换', 10000)
+    await waitText('负载、内存、流量和动态在', 10000)
     // narrow screens: a menu button opens the sidebar
     await page.setViewport({ width: 375, height: 812 })
     await page.goto(`${BASE}/local/overview`)
@@ -4535,7 +4560,7 @@ await spec('vm-network', async () => {
     const hostNet = onHost(`ip -4 -br addr show ${port} | awk '{print $3}'`)
     assert(lanIP && hostNet.split('.').slice(0, 2).join('.') === lanIP.split('.').slice(0, 2).join('.'), `LAN address ${lanIP} on ${hostNet}`)
     await page.goto(`${BASE}/local/vms`)
-    await click(`::-p-xpath(//div[contains(@class,"font-semibold")][starts-with(normalize-space(.),"${N} ")])`)
+    await click(`[data-vm-card="${N}"]`)
     await waitText('局域网独立 IP（桥接）')
     await waitText(lanIP)
     await page.screenshot({ path: OUT + 'vm-network.png' })

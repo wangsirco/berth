@@ -294,6 +294,8 @@ function MoveIn() {
             ))}
           </Box>
           <Box title={t('mig.from', { host: pf.manifest.host })} right={<span className="text-[12.5px] text-mute">{t('mig.total', { n: sel.length, size: bytes(total) })}</span>}>
+            {Object.values(checks).some((c) => c.note === 'migrate.chk.no_compose') && <Notice tone="warn"><div className="flex flex-wrap items-center gap-2">{t('mig.need_compose')}
+              <Button size="sm" variant="primary" onClick={() => run('pkg.install', { names: ['docker-compose-plugin'] }, { host, onDone: () => void check([...chosen]) })}>{t('mig.install_compose')}</Button></div></Notice>}
             <ItemList items={items} chosen={chosen} setChosen={setChosen} checks={checks} />
           </Box>
           <p className="text-[12px] text-mute">{t('mig.left_behind')}</p>

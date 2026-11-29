@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -136,5 +137,56 @@ func TestAlertHeldNeedsTwo(t *testing.T) {
 	}
 	if !st.held("m", true, 1) {
 		t.Fatal("did not fire after a minute")
+	}
+}
+
+// The same thing happening again within a day reopens one entry and counts it.
+func TestAlertRepeatMerges(t *testing.T) {
+	c := newTC(t)
+	a := c.app
+	r, _ := a.alertRule("external_change")
+	a.fire(r, "local:/srv/x/compose.yaml", "local", map[string]any{"path": "/srv/x/compose.yaml"})
+	a.resolve(r.Key, "local:/srv/x/compose.yaml")
+	a.fire(r, "local:/srv/x/compose.yaml", "local", map[string]any{"path": "/srv/x/compose.yaml"})
+	var n, count int
+	a.db.QueryRow(`SELECT COUNT(*), MAX(count) FROM alert_events WHERE rule='external_change'`).Scan(&n, &count)
+	if n != 1 || count != 2 {
+		t.Fatalf("rows %d, count %d", n, count)
+	}
+}
+
+// A domain past its date says "expired" (no negative days); one marked as unused is quiet.
+func TestDomainExpiredText(t *testing.T) {
+	c := newTC(t)
+	a := c.app
+	past := time.Now().Add(-51 * 24 * time.Hour).Unix()
+	a.db.Exec(`INSERT INTO domain_rdap(root, expires, checked) VALUES('old.example', ?, ?), ('gone.example', ?, ?)`, past, past, past, past)
+	a.setSetting("domains.ignore_expiry", "gone.example")
+	a.evaluate(context.Background())
+	var pj string
+	if err := a.db.QueryRow(`SELECT params FROM alert_events WHERE key='domain_expiring:old.example' AND state='firing'`).Scan(&pj); err != nil {
+		t.Fatal("no alert for the expired domain")
+	}
+	var p map[string]any
+	json.Unmarshal([]byte(pj), &p)
+	title, body := a.eventText(alertEvent{Rule: "domain_expiring", Params: p, State: "firing"}, "zh-CN")
+	if !strings.Contains(title, "已过期") || strings.Contains(body, "-") && strings.Contains(body, "天") {
+		t.Fatalf("%q / %q", title, body)
+	}
+	var n int
+	a.db.QueryRow(`SELECT COUNT(*) FROM alert_events WHERE key='domain_expiring:gone.example' AND state='firing'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("ignored domain still reminded")
+	}
+}
+
+// Security alerts name the site and say why in words, not "site:4" and "rep,scans".
+func TestSecAlertReadable(t *testing.T) {
+	c := newTC(t)
+	a := c.app
+	_, body := a.eventText(alertEvent{Rule: "sec_malicious", Host: "local", State: "firing",
+		Params: map[string]any{"addr": "198.51.100.7", "score": 90, "country": "GB", "why": "rep,scans", "object": "site:999", "minutes": 60}}, "zh-CN")
+	if strings.Contains(body, "rep,scans") || !strings.Contains(body, "在 IP 信誉库上") {
+		t.Fatalf("%q", body)
 	}
 }

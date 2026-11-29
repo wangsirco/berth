@@ -7,6 +7,7 @@ import { AskAIButton } from '@/components/ai/AiDrawer'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { Input } from '../ui/Field'
+import { cx } from '../ui/cx'
 import { Notice } from '../ui/Box'
 import { DiffView } from './DiffView'
 import { EquivCommand } from './EquivCommand'
@@ -16,8 +17,8 @@ import { RiskBadge } from './RiskBadge'
 // before it becomes a user.create change); it must accept ?plan=1 like the generic one.
 // typeToConfirm: make the person type this word even when the change is not destructive (root plugins, restoring the panel)
 type RunOpts = { host?: string; onDone?: (c: Change) => void; onStart?: (c: Change) => void /* accepted: running or done (the form that asked can close) */; confirmName?: string; typeToConfirm?: string; url?: string }
-type State = { kind: string; params: unknown; opts: RunOpts; plan?: Change; error?: string; busy: boolean; result?: Change; seq: number; show: boolean }
-type Toast = { key: number; text: string; change?: Change; undone?: boolean }
+type State = { kind: string; params: unknown; opts: RunOpts; plan?: Change; error?: string; detail?: string; busy: boolean; result?: Change; seq: number; show: boolean }
+type Toast = { key: number; text: string; change?: Change; undone?: boolean; bad?: boolean }
 
 // quick mode: low-risk changes that can be undone run without the preview dialog; a toast
 // says it is done and offers to undo. Turned off in the account page (berth.quick=0).
@@ -53,8 +54,12 @@ export function ChangeProvider({ host: defaultHost = 'local', auto = false, chil
   const toast = (x: Omit<Toast, 'key'>) => {
     const key = Date.now() + Math.random()
     setToasts((l) => [...l.slice(-3), { ...x, key }])
-    setTimeout(() => setToasts((l) => l.filter((y) => y.key !== key)), 7000)
+    setTimeout(() => setToasts((l) => l.filter((y) => y.key !== key)), x.bad ? 15000 : 7000) // a reason takes longer to read
   }
+
+  // the tool's own words behind a plain-language error, for "technical details"
+  const rawOf = (e: unknown) => { const d = (e as ApiError).params?.detail; return typeof d === 'string' && d !== (e as Error).message ? d : undefined }
+  const failedText = (c: Change, what: string) => t('change.failed_toast', { what }) + (pick(c.error_text) ? '：' + pick(c.error_text) : '')
 
   const apply = async (s: State, quiet: boolean) => {
     setSt({ ...s, busy: true, error: undefined })
@@ -73,7 +78,7 @@ export function ChangeProvider({ host: defaultHost = 'local', auto = false, chil
             const cur = await get<Change>(`/api/v1/hosts/${encodeURIComponent(peerHost)}/changes/${c.id}`).catch(() => null)
             if (cur && cur.status !== 'running') {
               s.opts.onDone?.({ ...cur, host: peerHost })
-              toast({ text: t(cur.status === 'done' ? 'change.done_toast' : 'change.failed_toast', { what: label }), change: cur.status === 'done' ? { ...cur, host: peerHost } : undefined })
+              toast({ text: cur.status === 'done' ? t('change.done_toast', { what: label }) : failedText(cur, label), bad: cur.status !== 'done', change: cur.status === 'done' ? { ...cur, host: peerHost } : undefined })
               return
             }
           }
@@ -82,6 +87,7 @@ export function ChangeProvider({ host: defaultHost = 'local', auto = false, chil
         waiting.current.set(c.id, (done) => {
           s.opts.onDone?.(done)
           if (quiet && done.status === 'done') toast({ text: t('change.done_toast', { what: label }), change: done })
+          if (done.status === 'failed') toast({ text: failedText(done, label), bad: true })
         })
         openTasks(c.id)
         setSt((cur) => (mine(cur) ? null : cur))
@@ -93,7 +99,7 @@ export function ChangeProvider({ host: defaultHost = 'local', auto = false, chil
         if (quiet) toast({ text: t('change.done_toast', { what: label }), change: c })
       }
     } catch (e) {
-      setSt((cur) => (cur?.seq === s.seq ? { ...s, busy: false, error: (e as Error).message, show: true } : cur))
+      setSt((cur) => (cur?.seq === s.seq ? { ...s, busy: false, error: (e as Error).message, detail: rawOf(e), show: true } : cur))
     }
   }
 
@@ -109,7 +115,7 @@ export function ChangeProvider({ host: defaultHost = 'local', auto = false, chil
         if (auto || quickOK(plan, opts)) void apply({ ...s, plan }, true)
         else setSt((cur) => (cur && cur.seq === s.seq ? { ...cur, plan, busy: false, show: true } : cur))
       })
-      .catch((e: ApiError) => { clearTimeout(late); setSt((cur) => (cur && cur.seq === s.seq ? { ...cur, error: e.message, busy: false, show: true } : cur)) })
+      .catch((e: ApiError) => { clearTimeout(late); setSt((cur) => (cur && cur.seq === s.seq ? { ...cur, error: e.message, detail: rawOf(e), busy: false, show: true } : cur)) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultHost, auto])
 
@@ -151,7 +157,8 @@ export function ChangeProvider({ host: defaultHost = 'local', auto = false, chil
           </>
         )}>
         <div className="space-y-3 px-4 py-3 text-[13.5px]">
-          {st?.error && <Notice tone="bad"><div className="flex items-start gap-2"><span className="flex-1">{st.error}</span>
+          {st?.error && <Notice tone="bad"><div className="flex items-start gap-2"><span className="flex-1">{st.error}
+            {st.detail && <details className="mt-1 text-[12px] text-mute"><summary className="cursor-pointer">{t('err.details')}</summary><pre className="num mt-1 whitespace-pre-wrap break-all">{st.detail}</pre></details>}</span>
             <AskAIButton question={t('ai.q_change')} context={`change ${st.kind} with ${JSON.stringify(st.params).slice(0, 600)} failed: ${st.error}`} /></div></Notice>}
           {st?.result && <Notice>{t('change.pending_approval', { id: st.result.id })}</Notice>}
           {plan && (
@@ -189,7 +196,7 @@ export function ChangeProvider({ host: defaultHost = 'local', auto = false, chil
       </Dialog>
       {toasts.length > 0 && <div className="fixed bottom-10 right-4 z-[60] flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2" role="status">
         {toasts.map((x) => (
-          <div key={x.key} className="flex items-center gap-3 rounded-xl border border-line bg-card px-3.5 py-2.5 text-[13px] shadow-lg">
+          <div key={x.key} className={cx('flex items-center gap-3 rounded-xl border bg-card px-3.5 py-2.5 text-[13px] shadow-lg', x.bad ? 'border-bad' : 'border-line')}>
             <span className="min-w-0 flex-1">{x.undone ? t('change.undone_toast') : x.text}</span>
             {!!x.change?.undo && !x.undone && <button className="shrink-0 font-semibold text-acc hover:underline" onClick={() => void undo(x)}>{t('timeline.undo')}</button>}
           </div>

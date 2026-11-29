@@ -181,6 +181,10 @@ func Accept(path string) error {
 	if !ok {
 		return errors.New("not a file Berth manages")
 	}
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		Untrack(path) // deleted on purpose: stop watching it
+		return nil
+	}
 	Track(path, e.Kind, e.Object)
 	return nil
 }

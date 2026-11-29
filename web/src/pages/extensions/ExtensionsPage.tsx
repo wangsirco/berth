@@ -37,7 +37,7 @@ export default function ExtensionsPage() {
     <div className="space-y-4">
       <BuiltinExtensions />
       <Box title={t('ext.third_party')} count={d.data?.items.length} right={manage && <Button size="sm" variant="primary" onClick={() => setInstalling(true)}>{t('ext.install')}</Button>}>
-        {d.data?.items.length === 0 && <Empty title={t('ext.empty')}>{t('ext.empty_hint')}</Empty>}
+        {d.data?.items.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setInstalling(true)}>{t('ext.install')}</Button> : undefined} title={t('ext.empty')}>{t('ext.empty_hint')}</Empty>}
         {d.data?.items.map((e) => (
           <Row key={e.id} onClick={() => nav(hostPath(host, 'ext/' + e.id))}>
             <Dot state={e.running ? 'ok' : 'bad'} />

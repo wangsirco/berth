@@ -160,19 +160,59 @@ func (a *App) proxyPolicy() proxyPolicy {
 	return p
 }
 
-// proxyHost: the address in links: the setting, else the panel's external address, else
-// this server's public IP.
+// proxyHost: the address in links: the setting, else the panel's external name when it is
+// reached directly (not through the Cloudflare Tunnel, which carries only web traffic),
+// else a DDNS name, else this server's public IP.
 func (a *App) proxyHost(ctx context.Context) string {
 	if h := a.setting("proxy.host"); h != "" {
 		return h
 	}
-	if h := a.setting("panel.public_host"); h != "" {
+	if h := a.setting("panel.public_host"); h != "" && !a.tunnelName(h) {
 		return h
+	}
+	if d := a.anyDDNS(ctx); d != "" {
+		return d
 	}
 	if ip, err := a.publicIP(ctx, "local", "A"); err == nil && ip != "" {
 		return ip
 	}
 	return "127.0.0.1"
+}
+
+// tunnelName: the name is served through this host's Cloudflare Tunnel (web only).
+func (a *App) tunnelName(name string) bool {
+	if r, _, ok := a.panelRoute(); ok && slices.Contains(r.Domains, name) {
+		return true
+	}
+	for _, r := range a.tunnelRoutes("local") {
+		if slices.Contains(r.Domains, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// anyDDNS: a DDNS name that follows this server's address (Berth's own first, then Wharf's).
+func (a *App) anyDDNS(ctx context.Context) string {
+	if list, err := a.ddnsList(); err == nil {
+		for _, d := range list {
+			if d.Host == "local" && d.Enabled && d.LastError == "" && !d.Proxied {
+				return d.Name
+			}
+		}
+	}
+	if c, _, err := a.wharfClient("ddns"); err == nil {
+		c2, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if list, err := c.DDNS(c2); err == nil {
+			for _, d := range list {
+				if d.Status != "disabled" {
+					return d.Domain
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // proxyApply writes the config and certificates and restarts xray (when installed).
@@ -205,6 +245,10 @@ func (a *App) proxyApply(ctx context.Context) error {
 	var st struct {
 		Running bool   `json:"running"`
 		Log     string `json:"log"`
+	}
+	if !slices.ContainsFunc(nodes, func(n *ProxyNode) bool { return n.Enabled }) {
+		// nothing to serve: keep it stopped (it takes memory and a port for nothing)
+		return a.call(ctx, "local", "POST", "/v1/proxy/stop", nil, &st)
 	}
 	if err := a.call(ctx, "local", "POST", "/v1/proxy/restart", nil, &st); err != nil {
 		return err
@@ -357,7 +401,7 @@ func (a *App) handleProxyGet(w http.ResponseWriter, r *http.Request) {
 		}
 		uv = append(uv, v)
 	}
-	out := map[string]any{"installed": a.proxyInstalled(), "host": host, "host_set": a.setting("proxy.host"), "policy": a.proxyPolicy(), "nodes": nv, "users": uv}
+	out := map[string]any{"installed": a.proxyInstalled(), "host": host, "host_set": a.setting("proxy.host"), "host_tunnel": a.tunnelName(host), "policy": a.proxyPolicy(), "nodes": nv, "users": uv}
 	if a.proxyInstalled() {
 		var st map[string]any
 		if a.call(ctx, "local", "GET", "/v1/proxy/status", nil, &st) == nil {

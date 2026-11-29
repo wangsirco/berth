@@ -35,6 +35,7 @@ type fakeAgent struct {
 	deployFail bool
 	images     map[string]string // compose service -> image
 	listening  []int
+	traffic    []map[string]any // GET /v1/traffic/containers
 }
 
 // fakeDiag is what the diagnosis probes see; tests break one thing at a time.
@@ -121,6 +122,11 @@ func (c *tc) withFakeAgent() *fakeAgent {
 	})
 	s.Handle("POST /v1/compose/projects/{name}/validate", func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		agent.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	s.Handle("GET /v1/traffic/containers", func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		agent.WriteJSON(w, 200, f.traffic)
 	})
 	s.Handle("GET /v1/metrics/host", func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		agent.WriteJSON(w, 200, map[string]int64{"mem_avail": 6 << 30})

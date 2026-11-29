@@ -10,7 +10,7 @@ import { LocalNameDialog } from '@/components/access/LocalNameGuide'
 import { ago, datetime } from '@/lib/format'
 import { useApi } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
-import { addPasskey, defaultPasskeyName, onIPAddress, PasskeyCancelled, passkeySupported } from '@/lib/passkey'
+import { addPasskey, defaultPasskeyName, onIPAddress, PasskeyCancelled, PasskeyUnavailable, passkeySupported } from '@/lib/passkey'
 import { useReauth } from './reauth'
 
 const msg = (e: unknown) => (e instanceof PasskeyCancelled ? '' : (e as Error).message)
@@ -25,7 +25,7 @@ export function PasskeyList({ onChange, highlight }: { onChange?: () => void; hi
   const can = passkeySupported() && !onIPAddress() && list.data?.usable !== false
   const add = async () => {
     setErr('')
-    try { await reauth(() => addPasskey(defaultPasskeyName())); await list.reload(); onChange?.() } catch (e) { setErr(msg(e)) }
+    try { await reauth(() => addPasskey(defaultPasskeyName())); await list.reload(); onChange?.() } catch (e) { setErr(e instanceof PasskeyUnavailable ? t('auth.passkey_unavailable') : msg(e)) }
   }
   const remove = async (id: number) => {
     setErr('')

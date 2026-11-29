@@ -217,6 +217,16 @@ func Register(s *agent.Server) {
 		time.Sleep(1500 * time.Millisecond) // a bad config makes xray exit right away
 		agent.WriteJSON(w, 200, status(ctx))
 	})
+	// stop: no nodes, nothing to serve; restart brings it back
+	s.Handle("POST /v1/proxy/stop", func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		if out, err := run(ctx, "docker", "stop", Container); err != nil {
+			agent.WriteErr(w, errs.New(502, "proxy.restart_failed", "detail", firstLine(out)))
+			return
+		}
+		agent.WriteJSON(w, 200, status(ctx))
+	})
 	s.Handle("GET /v1/proxy/status", func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		agent.WriteJSON(w, 200, status(r.Context()))
 	})

@@ -7,7 +7,7 @@ import { Input, Label } from '@/components/ui/Field'
 import { ApiError, get, post, setCsrf } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { useT } from '@/lib/i18n'
-import { onIPAddress, PasskeyCancelled, passkeyLogin, passkeySupported } from '@/lib/passkey'
+import { onIPAddress, PasskeyCancelled, PasskeyUnavailable, passkeyLogin, passkeySupported } from '@/lib/passkey'
 import type { User } from '@/lib/types'
 import { AuthCard } from './AuthCard'
 import { LoginNameNotice } from '@/components/access/MainName'
@@ -37,7 +37,8 @@ export default function LoginPage() {
     setErr('')
     setBusy(true)
     try { await fn() } catch (e) {
-      if (!(e instanceof PasskeyCancelled)) setErr(e instanceof ApiError ? e.message : (e as Error).message)
+      if (e instanceof PasskeyUnavailable) setErr(t('auth.passkey_unavailable'))
+      else if (!(e instanceof PasskeyCancelled)) setErr(e instanceof ApiError ? e.message : (e as Error).message)
     } finally { setBusy(false) }
   }
   const submit = (e: FormEvent) => {

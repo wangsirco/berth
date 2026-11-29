@@ -24,3 +24,10 @@ it('all locales have the same keys', () => {
   expect(k(zhTW)).toEqual(k(zhCN))
   expect(k(en)).toEqual(k(zhCN))
 })
+
+it('names every scope a Wharf link can carry', () => {
+  for (const s of ['forwards', 'sni', 'ddns', 'devices.read', 'traffic.read', 'bans', 'alerts', 'sso', 'stats', 'dns']) {
+    const key = 'wharf.scope_' + s.replace('.', '_')
+    for (const loc of [zhCN, zhTW, en] as Record<string, string>[]) expect(loc[key], key).toBeTruthy()
+  }
+})

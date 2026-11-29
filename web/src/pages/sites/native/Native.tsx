@@ -81,7 +81,7 @@ export function NativeProjects() {
     <>
       <Box title={t('native.title')} count={items.length} right={manage && <Button size="sm" variant="primary" onClick={() => setWizard(true)}><Plus className="size-3.5" />{t('native.add')}</Button>}>
         <p className="border-b border-line px-4 py-2 text-[12.5px] text-mute">{t('native.hint')}</p>
-        {d.data && items.length === 0 && <Empty title={t('native.empty')}>{t('native.empty_hint')}</Empty>}
+        {d.data && items.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setWizard(true)}><Plus className="size-3.5" />{t('native.add')}</Button> : undefined} title={t('native.empty')}>{t('native.empty_hint')}</Empty>}
         {items.map((p) => (
           <Row key={p.name} onClick={() => setOpen(p.name)}>
             <Dot state={!p.current ? 'off' : p.active ? 'ok' : 'bad'} />

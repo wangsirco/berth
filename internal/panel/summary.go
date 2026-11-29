@@ -112,6 +112,6 @@ func (a *App) handleSummary(w http.ResponseWriter, r *http.Request) {
 		}
 		rows.Close()
 	}
-	out["uptime"] = map[string]int{"up": up, "down": down}
+	out["uptime"] = map[string]int{"up": up, "down": down, "unwatched": len(a.unwatchedSites(host))}
 	writeJSON(w, 200, out)
 }

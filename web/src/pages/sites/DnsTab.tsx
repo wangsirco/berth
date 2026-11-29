@@ -14,6 +14,9 @@ import type { Integration } from './types'
 
 interface Rec { id: string; type: string; name: string; content: string; proxied?: boolean; ttl: number }
 interface DDNS { id: number; host: string; integration: string; zone_id: string; name: string; type: string; proxied: boolean; enabled: boolean; last_ip?: string; last_check?: number; last_error?: string; source?: string }
+// ddnsStatus: Wharf reports "ok" or an error message; say "正常" for the first.
+export const ddnsStatus = (s: string, t: (k: string) => string) => (s.toLowerCase() === 'ok' ? t('dns.status_ok') : s)
+
 interface WharfDDNS { id: string; domain: string; owner: string; ip?: string; status?: string; updated_at?: number }
 
 const fieldLabels: Record<string, string> = { api_token: 'API Token', access_key_id: 'AccessKey ID', access_key_secret: 'AccessKey Secret', secret_id: 'SecretId', secret_key: 'SecretKey', secret_access_key: 'Secret Access Key', region: 'Region', token: 'Token' }
@@ -40,7 +43,7 @@ export function DnsTab({ section }: { section?: 'accounts' | 'ddns' } = {}) {
   return (
     <div className="space-y-4">
       {show('accounts') && <Box title={t('dns.accounts')} count={integ.data?.items.length} right={admin && <Button size="sm" variant="primary" onClick={() => setAdd(true)}>{t('dns.add_account')}</Button>}>
-        {integ.data?.items.length === 0 && <Empty title={t('dns.no_accounts')}>{t('dns.no_accounts_hint')}</Empty>}
+        {integ.data?.items.length === 0 && <Empty action={admin ? <Button variant="primary" onClick={() => setAdd(true)}>{t('dns.add_account')}</Button> : undefined} title={t('dns.no_accounts')}>{t('dns.no_accounts_hint')}</Empty>}
         {integ.data?.items.map((i) => (
           <div key={i.id}>
             <Row>
@@ -59,7 +62,7 @@ export function DnsTab({ section }: { section?: 'accounts' | 'ddns' } = {}) {
       {sel && <Records acc={sel.acc} zone={sel.zone} zoneName={sel.name} manage={manage} onClose={() => setSel(null)} />}
       {show('ddns') && <Box title="DDNS" count={(ddns.data?.items.length ?? 0) + (ddns.data?.wharf?.items.length ?? 0)}
         right={manage && (ddnsAccounts.length > 0 || ddns.data?.wharf) && <Button size="sm" onClick={() => setNewDdns(true)}>{t('dns.add_ddns')}</Button>}>
-        {ddns.data?.items.length === 0 && !ddns.data.wharf?.items.length && <Empty title={t('dns.no_ddns')}>{ddnsAccounts.length ? t('dns.no_ddns_hint') : t('dns.no_ddns_account')}</Empty>}
+        {ddns.data?.items.length === 0 && !ddns.data.wharf?.items.length && <Empty action={manage && (ddnsAccounts.length > 0 || ddns.data?.wharf) ? <Button variant="primary" onClick={() => setNewDdns(true)}>{t('dns.add_ddns')}</Button> : undefined} title={t('dns.no_ddns')}>{ddnsAccounts.length ? t('dns.no_ddns_hint') : t('dns.no_ddns_account')}</Empty>}
         {ddns.data?.items.map((d) => (
           <Row key={d.id}>
             <div className="min-w-0 flex-1">
@@ -75,7 +78,7 @@ export function DnsTab({ section }: { section?: 'accounts' | 'ddns' } = {}) {
           <Row key={'w' + d.id}>
             <div className="min-w-0 flex-1">
               <div className="text-[13.5px] font-semibold">{d.domain} <span className="font-normal text-mute">· {t('dns.kept_by_wharf', { name: ddns.data!.wharf!.name })}</span></div>
-              <div className="text-[12px] text-mute">{d.ip || '—'}{d.updated_at ? ' · ' + ago(d.updated_at, t) : ''}{d.status ? ' · ' + d.status : ''}</div>
+              <div className="text-[12px] text-mute">{d.ip || '—'}{d.updated_at ? ' · ' + ago(d.updated_at, t) : ''}{d.status ? ' · ' + ddnsStatus(d.status, t) : ''}</div>
             </div>
             <Pill tone="acc">Wharf</Pill>
           </Row>
@@ -123,6 +126,13 @@ export function Records({ acc, zone, zoneName, manage, onClose }: { acc: string;
   )
 }
 
+// DnsAccountForm: adding a DNS account from somewhere else (a new site needing DNS checks).
+export function DnsAccountForm({ onDone }: { onDone: () => void }) {
+  const integ = useApi<{ caps?: Record<string, string[]> }>('/api/v1/integrations')
+  if (!integ.data) return null
+  return <AccountDialog kinds={integ.data.caps ?? {}} onClose={onDone} onDone={onDone} />
+}
+
 function AccountDialog({ kinds, onClose, onDone }: { kinds: Record<string, string[]>; onClose: () => void; onDone: () => void }) {
   const t = useT()
   const run = useChange()
@@ -162,6 +172,16 @@ function AccountDialog({ kinds, onClose, onDone }: { kinds: Record<string, strin
 }
 
 interface NicOpt { name: string; kind: string; state: string; addrs: { ip: string; family: string; scope: string; public: boolean }[]; default: boolean }
+
+// DdnsSetup: the new-DDNS dialog on its own, for other places that find a DDNS name missing
+// (a new site, the access picker). It loads what the dialog needs by itself.
+export function DdnsSetup({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const integ = useApi<{ items: Integration[]; caps?: Record<string, string[]> }>('/api/v1/integrations')
+  const ddns = useApi<{ wharf?: { name: string } }>('/api/v1/ddns')
+  if (!integ.data || !ddns.data) return null
+  const accounts = integ.data.items.filter((i) => integ.data!.caps?.[i.kind]?.includes('ddns'))
+  return <DdnsDialog accounts={accounts} caps={integ.data.caps ?? {}} wharf={ddns.data.wharf?.name} onClose={onClose} onDone={onDone} />
+}
 
 // A new DDNS name: who keeps it (this server or the router), the service, the name, and
 // which address it should carry — chosen from what this server can actually see.

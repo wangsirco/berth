@@ -1,6 +1,8 @@
 import { ArchiveRestore, ArrowUpCircle, BadgeCheck, ChevronLeft, RefreshCw, Settings2, ExternalLink, Eye, FolderOpen, KeyRound, Lock, Play, RotateCcw, ShieldCheck, Square, Trash2, Upload } from 'lucide-react'
-import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { lazy, Suspense, useState } from 'react'
+
+const ContainerApps = lazy(() => import('./StorePage'))
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useChange } from '@/components/change/ChangeDialog'
 import { hostPath, useHost } from '@/components/shell/host'
 import { Box, Notice, Pill } from '@/components/ui/Box'
@@ -42,10 +44,15 @@ export default function NativeStore() {
     return <AppDetail app={m} inst={i} root={d.data.root} onBack={() => nav(hostPath(host, 'store/installed'))} reload={() => void d.reload()} />
   }
   const list = tab === 'installed' ? d.data.catalog.filter((m) => inst(m.id)) : d.data.catalog
+  const tabs = (
+    <TabBar label={t('nav.store')} value={tab ?? ''} items={['', 'containers', 'installed'].map((x) => ({ value: x, label: t('nstore.tab_' + (x || 'browse')) + (x === 'installed' ? ` (${d.data!.installed.length})` : ''), to: hostPath(host, 'store' + (x ? '/' + x : '')) }))} />
+  )
+  // the container-based apps are part of the store too, under their own tab
+  if (tab === 'containers') return <div className="space-y-3">{tabs}<p className="text-[12.5px] text-mute">{t('nstore.containers_intro')}</p><Suspense fallback={null}><ContainerApps base="store/containers" sub={rest[1] ?? ''} /></Suspense></div>
   return (
     <div className="space-y-3">
-      <TabBar label={t('nav.store')} value={tab ?? ''} items={['', 'installed'].map((x) => ({ value: x, label: t('nstore.tab_' + (x || 'browse')) + (x === 'installed' ? ` (${d.data!.installed.length})` : ''), to: hostPath(host, 'store' + (x ? '/' + x : '')) }))} />
-      <p className="text-[12.5px] text-mute">{t('nstore.intro')} <a className="text-acc hover:underline" href={hostPath(host, 'containers/templates')}>{t('nstore.docker_link')}</a></p>
+      {tabs}
+      <p className="text-[12.5px] text-mute">{t('nstore.intro')} <Link className="text-acc hover:underline" to={hostPath(host, 'store/containers')}>{t('nstore.docker_link')}</Link></p>
       <CatalogStatus onChecked={() => void d.reload()} />
       {list.length === 0 && <Notice>{t('nstore.none_installed')}</Notice>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -75,7 +82,7 @@ export default function NativeStore() {
             <div className="flex items-center gap-2"><span className="text-[14px] font-semibold">{p.name}</span><Pill>{t('nstore.container_version')}</Pill></div>
             <p className="mt-1 text-[12.5px] text-mute">{tx(p.summary, locale)}</p>
             <p className="mt-2 flex-1 text-[12px] text-mute">{tx(p.why, locale)}</p>
-            <div className="mt-2.5"><a href={hostPath(host, 'containers/templates')}><Button size="sm" variant="primary">{t('nstore.install_container')}</Button></a></div>
+            <div className="mt-2.5"><Link to={hostPath(host, 'store/containers')}><Button size="sm" variant="primary">{t('nstore.install_container')}</Button></Link></div>
           </div>
         ))}
       </div>

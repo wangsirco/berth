@@ -252,7 +252,23 @@ func (a *App) recordLogin(r *http.Request, username string, uid int64, ok bool, 
 		time.Now().Unix(), truncate(username, 64), id, ok, method, a.clientIP(r), truncate(r.UserAgent(), 300), reason)
 	if ok {
 		a.loginAlert(username, uid, a.clientIP(r), method)
+		a.forgiveFailures(a.clientIP(r), username)
 	}
+}
+
+// forgiveFailures: someone who mistyped a few times and then signed in from the same
+// address with the same account is not an attacker. Their recent failures stop counting.
+func (a *App) forgiveFailures(ip, username string) {
+	since := time.Now().Add(-30 * time.Minute).Unix()
+	var n int64
+	a.db.QueryRow(`SELECT COALESCE(SUM(count),0) FROM auth_failures WHERE host='local' AND kind='panel' AND ip=? AND ts > ? AND (user=? OR user='')`, ip, since, truncate(username, 64)).Scan(&n)
+	if n == 0 {
+		return
+	}
+	a.db.Exec(`DELETE FROM auth_failures WHERE host='local' AND kind='panel' AND ip=? AND ts > ? AND (user=? OR user='')`, ip, since, truncate(username, 64))
+	// the score drops by what those failures had added (10 each, at most 40); the next
+	// scoring pass recomputes the level from what is left
+	a.db.Exec(`UPDATE sec_sources SET score = MAX(0, score - MIN(MIN(auth_fail, ?) * 10, 40)), auth_fail = MAX(0, auth_fail - ?) WHERE host='local' AND ip=?`, n, n, ip)
 }
 
 func truncate(s string, n int) string {

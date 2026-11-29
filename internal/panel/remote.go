@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -223,6 +224,33 @@ func init() {
 				}
 			}
 			writeJSON(w, 200, map[string]any{"items": out, "guacd": guacd, "desktop": desk, "manage": u.Can("users.manage") || u.Role == RoleSuper})
+		}))
+		// whether each saved connection answers at all (a machine that is gone shows as such)
+		mux.HandleFunc("GET /api/v1/remote/reach", a.authed("remote.use", func(w http.ResponseWriter, r *http.Request) {
+			u := currentUser(r)
+			out := map[int64]bool{}
+			var mu sync.Mutex
+			var wg sync.WaitGroup
+			for _, c := range a.rdConns() {
+				if !c.mayUse(u) || c.System != "" {
+					continue
+				}
+				wg.Add(1)
+				go func(c rdConn) {
+					defer wg.Done()
+					var res struct {
+						OK bool `json:"ok"`
+					}
+					ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+					defer cancel()
+					a.call(ctx, "local", "POST", "/v1/probe/tcp", map[string]string{"addr": net.JoinHostPort(c.Host, strconv.Itoa(c.Port))}, &res)
+					mu.Lock()
+					out[c.ID] = res.OK
+					mu.Unlock()
+				}(c)
+			}
+			wg.Wait()
+			writeJSON(w, 200, out)
 		}))
 		mux.HandleFunc("GET /api/v1/remote/{id}/tunnel", a.authed("remote.use", a.handleRDTunnel))
 	})

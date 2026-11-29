@@ -47,6 +47,7 @@ func reply(w http.ResponseWriter, v any, err error) {
 
 // Register adds /v1/system/*.
 func Register(s *agent.Server, dc *docker.Client) {
+	go watchNativeDBs()
 	go RestoreNftTables(context.Background())
 	s.Handle("GET /v1/system/info", func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		agent.WriteJSON(w, 200, GetInfo(r.Context()))

@@ -16,9 +16,15 @@ import { NewSiteDialog } from '../sites/NewSiteDialog'
 
 export interface DomUse { type: 'site' | 'project' | 'tunnel'; id: string; name: string }
 export interface DomSub { name: string; records?: string[]; points: 'here' | 'cloudflare' | 'elsewhere' | 'none' | 'unknown'; proxied: boolean; record_id?: string; record_type?: string; used_by: DomUse[]; tls?: string; cert_expires?: number }
-export interface DomRoot { root: string; account?: string; provider?: string; zone_id?: string; expires?: number; registrar?: string; subs: DomSub[]; zone: boolean }
+export interface DomRoot { root: string; account?: string; provider?: string; zone_id?: string; expires?: number; registrar?: string; no_remind?: boolean; subs: DomSub[]; zone: boolean }
 
 const DAY = 86400
+
+// setRemind: the new "don't remind" list after switching one domain.
+function setRemind(items: DomRoot[], root: string, wasIgnored: boolean) {
+  const now = items.filter((x) => x.no_remind).map((x) => x.root)
+  return (wasIgnored ? now.filter((x) => x !== root) : [...now, root]).join(',')
+}
 
 // expiryTone: yellow inside 30 days, red inside 7 (or past).
 export function expiryTone(exp: number | undefined, now: number): 'ok' | 'warn' | 'bad' | undefined {
@@ -58,7 +64,7 @@ export function MyDomains() {
         <div className="relative"><Search className="absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-mute" /><Input className="h-7 w-44 pl-7 text-[12.5px]" placeholder={t('domains.search')} value={q} onChange={(e) => setQ(e.target.value.trim().toLowerCase())} aria-label={t('domains.search')} /></div>
         {manage && <Button size="sm" variant="primary" onClick={() => setNewSite([])}><Plus className="size-3.5" />{t('action.site.create')}</Button>}</div>}>
         <p className="border-b border-line px-4 py-2 text-[12.5px] text-mute">{t('domains.mine_hint', { ip: d.data.here.join(' / ') || '—' })}</p>
-        {items.length === 0 && <Empty title={t('domains.none')}>{t('domains.none_hint')}</Empty>}
+        {items.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setNewSite([])}>{t('action.site.create')}</Button> : undefined} title={t('domains.none')}>{t('domains.none_hint')}</Empty>}
         {items.map((r) => {
           const tone = expiryTone(r.expires, now)
           const isOpen = open[r.root] ?? r.subs.length > 0
@@ -80,14 +86,24 @@ export function MyDomains() {
                 <span className="text-[12px]">{r.expires
                   ? <Pill tone={tone}>{t(r.expires < now ? 'domains.expired' : tone === 'ok' ? 'domains.expires' : 'domains.expires_soon', { when: date(r.expires), days: Math.max(0, Math.floor((r.expires - now) / DAY)) })}</Pill>
                   : <span className="text-mute">{t('domains.expiry_unknown')}</span>}</span>
+                {manage && r.expires && tone !== 'ok' && (
+                  <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); run('settings.update', { values: { 'domains.ignore_expiry': setRemind(d.data!.items, r.root, !!r.no_remind) } }, { host: 'local' }) }}>
+                    {t(r.no_remind ? 'domains.remind_again' : 'domains.no_remind')}</Button>)}
                 {r.account && r.zone_id && <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setRecords(r) }}>{t('domains.records')}</Button>}
                 {!r.account && manage && <Link onClick={(e) => e.stopPropagation()} className="text-[12px] text-acc hover:underline" to={hostPath(host, 'domains/accounts')}>{t('domains.add_account')}</Link>}
               </Row>
               {isOpen && r.subs.map((s) => (
                 <div key={s.name} className="flex flex-wrap items-center gap-2 border-t border-dashed border-line py-2 pl-14 pr-4 text-[12.5px]">
                   <span className="num min-w-40 font-medium">{s.name}</span>
-                  <Pill tone={POINT_TONE[s.points]}>{t('domains.p_' + s.points)}</Pill>
-                  {s.records && s.records.length > 0 && s.points !== 'here' && <span className="num text-mute">{s.records.slice(0, 2).join(', ')}</span>}
+                  {(() => {
+                    // a CNAME to *.cfargotunnel.com is a tunnel: say so, keep the id for the tooltip
+                    const tunnel = (s.records ?? []).some((x) => /cfargotunnel\.com\.?$/.test(x))
+                    return <>
+                      <Pill tone={POINT_TONE[s.points]}>{tunnel ? t('domains.p_tunnel') : t('domains.p_' + s.points) + (s.proxied ? ' · ' + t('domains.proxied') : '')}</Pill>
+                      {!tunnel && s.records && s.records.length > 0 && s.points !== 'here' && <span className="num text-mute">{s.records.slice(0, 2).join(', ')}</span>}
+                      {tunnel && <span className="text-mute" title={(s.records ?? []).join(', ')}>{t('domains.tunnel_note')}</span>}
+                    </>
+                  })()}
                   {s.tls && <span className="text-mute">{t('domains.tls_' + s.tls)}{s.cert_expires ? ' · ' + t('domains.cert_until', { when: date(s.cert_expires) }) : ''}</span>}
                   <span className="flex flex-1 flex-wrap justify-end gap-1.5">
                     {s.used_by.map((u) => (

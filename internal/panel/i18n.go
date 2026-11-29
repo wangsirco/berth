@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -38,7 +39,11 @@ func T(locale, code string, params map[string]any) string {
 		}
 	}
 	for k, v := range params {
-		msg = strings.ReplaceAll(msg, "{"+k+"}", fmt.Sprint(v))
+		val := fmt.Sprint(v)
+		if raw, ok := v.(string); ok && slices.Contains(rawParams, k) {
+			val = plainDetail(locale, raw)
+		}
+		msg = strings.ReplaceAll(msg, "{"+k+"}", val)
 	}
 	return msg
 }

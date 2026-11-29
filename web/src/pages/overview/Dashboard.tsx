@@ -17,7 +17,7 @@ export interface Summary {
   security: { bans: number; auth_failures: number; waf_blocked: number }
   certs_expiring: number
   backup_last?: { status: string; finished: number }
-  uptime: { up: number; down: number }
+  uptime: { up: number; down: number; unwatched?: number }
 }
 
 // Dashboard: the server at a glance (方案 §5.1) — round meters for the things that have a

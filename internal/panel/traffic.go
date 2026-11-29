@@ -41,6 +41,14 @@ func (a *App) sampleTraffic(ctx context.Context, host string) {
 	next := map[string]ctrCount{}
 	hour := hourOf(time.Now())
 	for _, c := range cs {
+		if c.HostNet {
+			// host network: what older versions counted here was the whole machine's traffic
+			if _, ok := last[c.Name]; !ok {
+				a.db.Exec(`DELETE FROM traffic_hourly WHERE host=? AND key=?`, host, c.Name)
+			}
+			next[c.Name] = ctrCount{id: c.ID}
+			continue
+		}
 		next[c.Name] = ctrCount{c.ID, c.RX, c.TX}
 		prev, seen := last[c.Name]
 		if !seen {

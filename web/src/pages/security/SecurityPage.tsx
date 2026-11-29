@@ -15,12 +15,16 @@ import { useApi, useInterval } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
 import { useEvents } from '@/lib/useEvents'
 import { presetRange, rangeQS, RangePicker, type Range } from './Range'
+import { banWhy } from '../network/NetworkPage'
 import { levelTone, type Alert, type Overview, type Reason, type Source } from './types'
 
 const Rules = lazy(() => import('./Rules'))
 const Library = lazy(() => import('./Library'))
+const NetBans = lazy(() => import('../network/NetworkPage').then((m) => ({ default: m.Bans })))
+const NetWaf = lazy(() => import('../network/NetworkPage').then((m) => ({ default: m.Waf })))
+const NetAccess = lazy(() => import('../network/NetworkPage').then((m) => ({ default: m.Access })))
 
-type Tab = 'overview' | 'sources' | 'alerts' | 'bans' | 'rules' | 'library'
+type Tab = 'overview' | 'sources' | 'alerts' | 'bans' | 'waf' | 'logins' | 'rules' | 'library'
 
 // 安全：谁来了、谁被挡了、规则、规则库和报告
 export default function SecurityPage() {
@@ -29,12 +33,14 @@ export default function SecurityPage() {
   const go = (x: Tab) => { setTab(x); history.replaceState(null, '', '?tab=' + x) }
   return (
     <div className="space-y-4">
-      <TabBar label={t('nav.security')} value={tab} onChange={go} items={(['overview', 'sources', 'alerts', 'bans', 'rules', 'library'] as Tab[]).map((x) => ({ value: x, label: t('secu.tab_' + x) }))} />
+      <TabBar label={t('nav.security')} value={tab} onChange={go} items={(['overview', 'sources', 'alerts', 'bans', 'waf', 'logins', 'rules', 'library'] as Tab[]).map((x) => ({ value: x, label: t('secu.tab_' + x) }))} />
       {tab === 'overview' && <OverviewTab onTab={go} />}
       {tab === 'sources' && <SourcesTab />}
       {tab === 'alerts' && <AlertsTab />}
-      {tab === 'bans' && <BansTab />}
       <Suspense fallback={null}>
+        {tab === 'bans' && <><NetBans /><BansTab /></>}
+        {tab === 'waf' && <NetWaf />}
+        {tab === 'logins' && <NetAccess />}
         {tab === 'rules' && <Rules />}
         {tab === 'library' && <Library />}
       </Suspense>
@@ -263,7 +269,7 @@ function BansTab() {
               <span className="num w-36 text-[12.5px] text-mute">{new Date(b.created_at * 1000).toLocaleString()}</span>
               <span className="num w-40 truncate font-semibold">{b.addr}</span>
               <Pill tone={b.source === 'threat' ? 'bad' : undefined}>{t('secu.src_' + b.source)}</Pill>
-              <span className="min-w-0 flex-1 truncate text-[12px] text-mute">{b.reason}</span>
+              <span className="min-w-0 flex-1 truncate text-[12px] text-mute">{banWhy(b, t)}</span>
               <span className="text-[12px]">{active ? (b.expires_at ? t('secu.until', { at: new Date(b.expires_at * 1000).toLocaleString() }) : t('secu.forever')) : <span className="text-mute">{t('secu.ended')}</span>}</span>
               {active && can(user, 'network.manage') && <Button size="sm" variant="ghost" onClick={() => run('ban.remove', { id: b.id }, { host })}>{t('action.ban.remove')}</Button>}
             </Row>

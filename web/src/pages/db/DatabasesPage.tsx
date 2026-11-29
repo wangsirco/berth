@@ -37,7 +37,7 @@ export default function DatabasesPage() {
         <Button size="sm" variant="primary" onClick={() => setInstall(true)}>{t('dbn.install_btn')}</Button>
         <Button size="sm" onClick={() => setAdd({ engine: 'sqlite' })}>{t('sqlite.add')}</Button>
         <Button size="sm" variant="ghost" onClick={() => setAdd({})}>{t('db.add_external')}</Button></div>}>
-        {list.data?.items.length === 0 && <Empty title={t('db.none')}>{t('db.none_hint')}</Empty>}
+        {list.data?.items.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setInstall(true)}>{t('dbn.install_btn')}</Button> : undefined} title={t('db.none')}>{t('db.none_hint')}</Empty>}
         {list.data?.items.map((d) => (
           <Row key={d.id} onClick={() => setOpen(d)}>
             <Dot state={d.status?.error ? 'bad' : 'ok'} />

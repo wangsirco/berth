@@ -17,7 +17,7 @@ interface Params { target?: string; server_names?: string[]; public_key?: string
 interface Node { id: number; name: string; enabled: boolean; protocol: string; transport: string; security: string; port: number; domain: string; params: Params; note: string; pin?: string }
 interface PUser { id: number; name: string; nodes: number[]; limit_bytes: number; reset_day: number; expire_at: number; allow_lan: boolean; enabled: boolean; stopped: string; used_up: number; used_down: number; note: string; sub_url: string; links: Record<string, string> }
 interface Policy { block_bt: boolean; block_ports: number[]; block_hosts: string[] }
-interface Data { installed: boolean; host: string; host_set: string; policy: Policy; nodes: Node[]; users: PUser[]; status?: { running: boolean; state: string; log?: string; version?: string }; firewall?: { firewalld: boolean; open_ports?: string[] } }
+interface Data { installed: boolean; host: string; host_set: string; host_tunnel?: boolean; policy: Policy; nodes: Node[]; users: PUser[]; status?: { running: boolean; state: string; log?: string; version?: string }; firewall?: { firewalld: boolean; open_ports?: string[] } }
 
 const qr = (s: string) => { const q = qrcode(0, 'M'); q.addData(s); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }) }
 const protoName: Record<string, string> = { vless: 'VLESS', vmess: 'VMess', trojan: 'Trojan', shadowsocks: 'Shadowsocks 2022', hysteria: 'Hysteria 2' }
@@ -50,9 +50,10 @@ export default function ProxyPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-box)] border border-line bg-card px-4 py-2.5 text-[13px]">
-        <Pill tone={data.status?.running ? 'ok' : 'bad'}>{data.status?.running ? t('px.running') : t('px.stopped')}</Pill>
+        {data.status?.running ? <Pill tone="ok">{t('px.running')}</Pill>
+          : data.nodes.some((n) => n.enabled) ? <Pill tone="bad">{t('px.stopped')}</Pill> : <Pill>{t('px.idle')}</Pill>}
         <span className="text-mute">{data.status?.version || data.status?.state}</span>
-        <span className="ml-auto text-[12px] text-mute">{t('px.link_host', { host: data.host })}</span>
+        <span className={cx('ml-auto text-[12px]', data.host_tunnel ? 'text-warn' : 'text-mute')} title={data.host_tunnel ? t('px.host_tunnel') : undefined}>{t('px.link_host', { host: data.host })}{data.host_tunnel && ' · ' + t('px.host_tunnel_short')}</span>
       </div>
       {data.status && !data.status.running && data.status.log && <pre className="num max-h-40 overflow-auto whitespace-pre-wrap rounded-[var(--radius-box)] border border-bad bg-soft px-3 py-2 text-[11.5px]">{data.status.log}</pre>}
       <TabBar label={t('nav.proxy')} value={tab} onChange={setTab} items={[{ value: 'nodes', label: t('px.nodes') }, { value: 'users', label: t('px.users') }, { value: 'activity', label: t('px.activity') }, { value: 'settings', label: t('px.settings') }]} />
@@ -89,7 +90,7 @@ function Nodes({ data }: { data: Data }) {
   return (
     <>
       <Box title={t('px.nodes')} count={data.nodes.length} right={<Button size="sm" variant="primary" onClick={() => setEdit({})}>{t('px.new_node')}</Button>}>
-        {data.nodes.length === 0 && <Empty title={t('px.no_nodes')}>{t('px.no_nodes_hint')}</Empty>}
+        {data.nodes.length === 0 && <Empty action={<Button variant="primary" onClick={() => setEdit({})}>{t('px.new_node')}</Button>} title={t('px.no_nodes')}>{t('px.no_nodes_hint')}</Empty>}
         {data.nodes.map((n) => (
           <Row key={n.id}>
             <div className="min-w-0 flex-1">
@@ -223,7 +224,7 @@ function Users({ data }: { data: Data }) {
   return (
     <>
       <Box title={t('px.users')} count={data.users.length} right={<Button size="sm" variant="primary" disabled={data.nodes.length === 0} onClick={() => setEdit({ nodes: data.nodes.map((n) => n.id), enabled: true })}>{t('px.new_user')}</Button>}>
-        {data.users.length === 0 && <Empty title={t('px.no_users')}>{t(data.nodes.length ? 'px.no_users_hint' : 'px.nodes_first')}</Empty>}
+        {data.users.length === 0 && <Empty action={data.nodes.length ? <Button variant="primary" onClick={() => setEdit({ nodes: data.nodes.map((n) => n.id), enabled: true })}>{t('px.new_user')}</Button> : undefined} title={t('px.no_users')}>{t(data.nodes.length ? 'px.no_users_hint' : 'px.nodes_first')}</Empty>}
         {data.users.map((u) => {
           const used = u.used_up + u.used_down
           return (

@@ -14,6 +14,7 @@ import { Field, Input, Segmented } from '@/components/ui/Field'
 import { ApiError, get } from '@/lib/api'
 import { can, useAuth } from '@/lib/auth'
 import { useT } from '@/lib/i18n'
+import { ObjectProtect } from '@/components/object/ObjectProtect'
 import { EnvEditor } from './EnvEditor'
 
 export interface Project { name: string; dir: string; config_files: string[]; services: string[]; running: number; total: number; in_stacks: boolean; adopted: boolean }
@@ -31,7 +32,7 @@ export function ComposeList({ list, reload }: { list: Project[]; reload: () => v
   return (
     <>
       <Box title={t('containers.tab_apps')} count={list.length} right={manage && <Button size="sm" variant="primary" onClick={() => setCreating(true)}>{t('compose.new')}</Button>}>
-        {list.length === 0 && <Empty title={t('compose.none')}>{t('compose.none_hint')}</Empty>}
+        {list.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setCreating(true)}>{t('compose.new')}</Button> : undefined} title={t('compose.none')}>{t('compose.none_hint')}</Empty>}
         {list.map((p) => (
           <Row key={p.name} onClick={() => nav(hostPath(host, 'containers/compose/' + encodeURIComponent(p.name)))}>
             <Dot state={p.total === 0 ? 'off' : p.running === p.total ? 'ok' : 'warn'} />
@@ -110,10 +111,10 @@ export function ComposeDrawer({ project, onClose, onChanged }: { project: Projec
       right={manage && (
         <div className="flex flex-wrap gap-1.5">
           {!project.adopted && <Button size="sm" variant="primary" onClick={act('compose.adopt')}>{t('action.compose.adopt')}</Button>}
-          <Button size="sm" onClick={act('compose.up')}>{t('action.compose.up')}</Button>
+          {project.running < project.total && <Button size="sm" variant={project.running === 0 ? 'primary' : undefined} onClick={act('compose.up')}>{t('action.compose.up')}</Button>}
           <Button size="sm" onClick={act('compose.pull', () => { if (confirm(t('compose.recreate_now'))) act('compose.up')() })}>{t('action.compose.pull')}</Button>
-          <Button size="sm" onClick={act('compose.restart')}>{t('action.compose.restart')}</Button>
-          <Button size="sm" onClick={act('compose.down')}>{t('action.compose.down')}</Button>
+          {project.running > 0 && <Button size="sm" onClick={act('compose.restart')}>{t('action.compose.restart')}</Button>}
+          {project.running > 0 && <Button size="sm" onClick={act('compose.down')}>{t('action.compose.down')}</Button>}
           <Button size="sm" variant="danger" onClick={act('compose.remove', onClose)}>{t('action.compose.remove')}</Button>
         </div>
       )}
@@ -128,6 +129,7 @@ export function ComposeDrawer({ project, onClose, onChanged }: { project: Projec
         <DriftNotice host={host} kind="compose" object={project.name} />
         <div className="text-[13px]"><span className="text-mute">{t('compose.dir')}</span> <span className="num">{project.dir}</span></div>
         <div className="text-[13px]"><span className="text-mute">{t('compose.services')}</span> {project.services.join(', ') || '—'} · {project.running}/{project.total} {t('compose.running')}</div>
+        <ObjectProtect host={host} type="compose" id={project.name} name={project.name} />
         {!manage && <Notice>{t('compose.view_only')}</Notice>}
         {manage && project.services.length > 0 && <LimitsBox project={project.name} services={project.services} />}
         {draft && (

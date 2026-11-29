@@ -14,6 +14,7 @@ import { useEvents } from '@/lib/useEvents'
 import { ReauthProvider, useReauth } from '../account/reauth'
 import { WharfMark } from '@/components/brand/WharfMark'
 import { WharfAsk } from './WharfAsk'
+import { ServersTabs } from '@/components/shell/ServersTabs'
 import { AdoptChoice } from '../wharf/FindWharf'
 
 // 面板互联: servers that both run Berth. One panel (main) manages what the other hands over;
@@ -55,6 +56,7 @@ function Links() {
   const managed = items.filter((l) => l.role === 'managed')
   return (
     <div className="space-y-4">
+      <ServersTabs value="links" />
       {(d.data?.requests ?? []).map((rq) => (
         <div key={rq.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-acc bg-tint px-4 py-3" data-link-request={rq.id}>
           <BellRing className="size-5 text-acc" />
@@ -87,7 +89,7 @@ function Links() {
       </Box>
 
       <Box title={t('links.i_manage')} count={main.length}>
-        {main.length === 0 && <Empty title={t('links.none_main')}>{t('links.none_main_d')}</Empty>}
+        {main.length === 0 && <Empty action={<Button variant="primary" onClick={() => setMaking(true)}>{t('links.make_short')}</Button>} title={t('links.none_main')}>{t('links.none_main_d')}</Empty>}
         {main.map((l) => <LinkCard key={l.id} l={l} onChange={() => void d.reload()} />)}
       </Box>
       <Box title={t('links.managed_by')} count={managed.length}>

@@ -11,6 +11,8 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -460,6 +462,8 @@ func init() {
 	})
 
 	siteProps := map[string]change.Prop{
+		"access":  {Type: "object", Desc: "how it is reached (site.access.set without id), done right after the site is made"},
+		"watch":   {Type: "boolean", Desc: "add an uptime check for it (site.create)"},
 		"id":      {Type: "integer"},
 		"domains": {Type: "array", Desc: "domain names; the first is the primary"},
 		"enabled": {Type: "boolean"},
@@ -491,9 +495,28 @@ func init() {
 			if err := a.checkDomains(s); err != nil {
 				return change.Plan{}, err
 			}
+			acc := accessOf(raw)
+			if acc != nil {
+				s = accessSiteOptions(s, *acc)
+			}
 			plan, err := a.sitePlan(env, &s, false, "plan.site.create")
 			if err != nil {
 				return plan, err
+			}
+			if acc != nil {
+				steps, manual, err := a.accessSteps(env.Ctx, env.Host, s, *acc)
+				if err != nil {
+					return plan, err
+				}
+				for _, st := range steps {
+					plan.Commands = append(plan.Commands, st.Line)
+				}
+				for _, m := range manual {
+					plan.Commands = append(plan.Commands, "# at your DNS provider: "+m)
+				}
+			}
+			if watchOf(raw) && !isLocalName(s.Primary()) {
+				plan.Commands = append(plan.Commands, "uptime check: https://"+s.Primary()+" every 60 s")
 			}
 			var d siteDNS
 			json.Unmarshal(raw, &d)
@@ -516,6 +539,10 @@ func init() {
 				return nil, nil, err
 			}
 			s.Enabled = true
+			acc := accessOf(raw)
+			if acc != nil {
+				s = accessSiteOptions(s, *acc)
+			}
 			if err := a.ensureSiteCert(&s); err != nil {
 				return nil, nil, err
 			}
@@ -541,6 +568,11 @@ func init() {
 				return nil, nil, err
 			}
 			a.relateSite(env.Host, s)
+			if watchOf(raw) && !isLocalName(s.Primary()) {
+				spec, _ := json.Marshal(uptimeCheck{Name: s.Primary(), Kind: "http", Target: "https://" + s.Primary(), Interval: 60})
+				a.db.Exec(`INSERT INTO uptime_checks(spec, created_at) VALUES(?,?)`, string(spec), time.Now().Unix())
+				env.Log("uptime check added for %s", s.Primary())
+			}
 			var d siteDNS
 			json.Unmarshal(raw, &d)
 			undo, _ := json.Marshal(map[string]any{"id": s.ID, "with_dns": true})
@@ -548,6 +580,27 @@ func init() {
 				// the site is up; the DNS part failed: keep the site and say so
 				env.Log("DNS: %v", err)
 				return map[string]any{"id": s.ID, "domains": s.Domains, "dns_error": errs.From(err).Code}, &change.UndoRecipe{Kind: "site.delete", Params: undo}, nil
+			}
+			if acc != nil {
+				// the way in: its records belong to the site, so deleting the site (the undo) takes them too
+				acc.ID = s.ID
+				steps, manual, err := a.accessSteps(env.Ctx, env.Host, s, *acc)
+				var undos []change.UndoRecipe
+				if err == nil {
+					undos, err = runSteps(env, steps)
+				}
+				if err != nil {
+					env.Log("access: %v", err)
+					return map[string]any{"id": s.ID, "domains": s.Domains, "access_error": errs.From(err).Code}, &change.UndoRecipe{Kind: "site.delete", Params: undo}, nil
+				}
+				for _, u := range undos {
+					if u.Kind == "dns.record.delete" {
+						var r recordParams
+						json.Unmarshal(u.Params, &r)
+						a.relate(env.Host, siteObj(s, env.Host), change.Object{Type: "dns_record", ID: r.Integration + "/" + r.ZoneID + "/" + firstNonEmpty(r.ID, r.Record.ID), Name: r.Record.Name}, "publishes", "module")
+					}
+				}
+				return map[string]any{"id": s.ID, "domains": s.Domains, "manual_dns": manual}, &change.UndoRecipe{Kind: "site.delete", Params: undo}, nil
 			}
 			return map[string]any{"id": s.ID, "domains": s.Domains}, &change.UndoRecipe{Kind: "site.delete", Params: undo}, nil
 		},
@@ -683,11 +736,32 @@ func init() {
 					env.Log("DNS: %v", err)
 				}
 			}
+			// its local names on the router go with it (the undo registers them again)
+			lanGone := false
+			if d.WithDNS {
+				if names, _, ok := a.lanNamesAt(env.Ctx); ok {
+					c, _, _ := a.wharfDNS(env.Ctx)
+					for _, n := range s.Domains {
+						if ip := names[strings.ToLower(n)]; ip != "" && ip == a.lanIP() && c != nil {
+							if err := c.DeleteDNSName(env.Ctx, actorOf(env, "删除网站 "+s.Primary()), strings.ToLower(n)); err == nil {
+								lanGone = true
+							}
+						}
+					}
+				}
+			}
 			a.unrelateSite(env.Host, s)
+			watched := a.dropSiteChecks(s)
 			snap := map[string]any{}
 			json.Unmarshal(siteSnapshot(s), &snap)
 			if len(removed) > 0 {
 				snap["restore_dns"] = removed
+			}
+			if lanGone {
+				snap["access"] = map[string]any{"mode": "lan"}
+			}
+			if watched {
+				snap["watch"] = true
 			}
 			u, _ := json.Marshal(snap)
 			return map[string]any{"id": s.ID}, &change.UndoRecipe{Kind: "site.create", Params: u}, nil
@@ -771,6 +845,58 @@ type targetCandidate struct {
 	Loopback  []int    `json:"loopback,omitempty"` // only reachable inside the container
 	OnEdge    bool     `json:"on_edge"`
 	UsedBy    []string `json:"used_by,omitempty"`
+	// Role: what the container is for — web, database, cache, infra (tunnels, registries,
+	// proxies) or panel (Berth's own); only "web" ones are offered first
+	Role        string `json:"role"`
+	Recommended int    `json:"recommended,omitempty"` // the port that most looks like its web page
+}
+
+var (
+	dbImages    = []string{"postgres", "pgvector", "mysql", "mariadb", "mongo", "clickhouse", "influxdb", "timescale", "couchdb", "cockroach", "elasticsearch", "opensearch", "meilisearch", "qdrant", "minio"}
+	cacheImages = []string{"redis", "valkey", "memcached", "keydb", "dragonfly"}
+	infraImages = []string{"cloudflared", "registry", "xray", "guacd", "v2ray", "sing-box", "frp", "wireguard", "tailscale", "watchtower", "traefik", "nginx-proxy", "caddy"}
+	webPorts    = []int{80, 8080, 3000, 8000, 5000, 8096, 8123, 9000, 8888, 8081, 2368, 3001, 5678, 443, 8443}
+)
+
+// containerRole guesses what a container is for from its image and project.
+func containerRole(name, project, image string) string {
+	img := strings.ToLower(image)
+	if i := strings.LastIndex(img, "/"); i >= 0 {
+		img = img[i+1:]
+	}
+	img, _, _ = strings.Cut(img, ":")
+	has := func(l []string) bool {
+		for _, x := range l {
+			if strings.Contains(img, x) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case strings.HasPrefix(name, "berth-") || strings.HasPrefix(project, "berth-") || strings.HasPrefix(img, "berth-"):
+		return "panel"
+	case has(dbImages):
+		return "database"
+	case has(cacheImages):
+		return "cache"
+	case has(infraImages):
+		return "infra"
+	}
+	return "web"
+}
+
+// webPort: the listening port that most looks like a web page.
+func webPort(ports []int) int {
+	for _, w := range webPorts {
+		if slices.Contains(ports, w) {
+			return w
+		}
+	}
+	if len(ports) > 0 {
+		return ports[0]
+	}
+	return 0
 }
 
 func (a *App) handleSiteTargets(w http.ResponseWriter, r *http.Request) {
@@ -792,7 +918,8 @@ func (a *App) handleSiteTargets(w http.ResponseWriter, r *http.Request) {
 		if c.State != "running" || c.Name == caddy.Container {
 			continue
 		}
-		tc := targetCandidate{Container: c.Name, Project: c.Project, Image: c.Image, Ports: []int{}, OnEdge: contains(c.Networks, caddy.Network), UsedBy: used[c.Name]}
+		tc := targetCandidate{Container: c.Name, Project: c.Project, Image: c.Image, Ports: []int{}, OnEdge: contains(c.Networks, caddy.Network), UsedBy: used[c.Name],
+			Role: containerRole(c.Name, c.Project, c.Image)}
 		var ls []struct {
 			Port     int    `json:"port"`
 			Proto    string `json:"proto"`
@@ -811,9 +938,44 @@ func (a *App) handleSiteTargets(w http.ResponseWriter, r *http.Request) {
 				tc.Ports = appendUniq(tc.Ports, l.Port)
 			}
 		}
+		tc.Recommended = webPort(tc.Ports)
 		out = append(out, tc)
 	}
 	writeJSON(w, 200, map[string]any{"items": out})
+}
+
+// watchOf: whether a site.create asks for an uptime check too.
+func watchOf(raw json.RawMessage) bool {
+	var in struct {
+		Watch bool `json:"watch"`
+	}
+	json.Unmarshal(raw, &in)
+	return in.Watch
+}
+
+// dropSiteChecks removes the uptime checks on a site's names (it is going away).
+func (a *App) dropSiteChecks(s Site) bool {
+	checks, _ := a.uptimeChecks(false)
+	gone := false
+	for _, c := range checks {
+		if u, err := url.Parse(c.Target); err == nil && slices.Contains(s.Domains, u.Hostname()) {
+			a.db.Exec(`DELETE FROM uptime_checks WHERE id=?`, c.ID)
+			gone = true
+		}
+	}
+	return gone
+}
+
+// accessOf: the "access" part of a site.create request, if any.
+func accessOf(raw json.RawMessage) *accessParams {
+	var in struct {
+		Access *accessParams `json:"access"`
+	}
+	json.Unmarshal(raw, &in)
+	if in.Access == nil || in.Access.Mode == "" {
+		return nil
+	}
+	return in.Access
 }
 
 func appendUniq(l []int, v int) []int {

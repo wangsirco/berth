@@ -45,6 +45,7 @@ export default function RemotePage() {
     else setEdit({ protocol: add, name: params.get('name') ?? '', host: addr, group: params.get('group') ?? '', clipboard: true, ignore_cert: true })
     setParams({}, { replace: true })
   }, [params, d.data, setParams])
+  const reach = useApi<Record<number, boolean>>(d.data?.items.length ? '/api/v1/remote/reach' : null, [d.data?.items.length])
   const groups = useMemo(() => {
     const m = new Map<string, Conn[]>()
     for (const c of (d.data?.items ?? []).filter((c) => !c.system)) m.set(c.group, [...(m.get(c.group) ?? []), c])
@@ -70,7 +71,7 @@ export default function RemotePage() {
             <Row key={c.id} onClick={() => openRemote(c.id)}>
               <Pill tone="acc" className="w-14 justify-center uppercase">{c.protocol}</Pill>
               <div className="min-w-0 flex-1">
-                <div className="text-[13.5px] font-semibold">{c.name}</div>
+                <div className="flex items-center gap-1.5 text-[13.5px] font-semibold">{c.name}{reach.data && reach.data[c.id] === false && <Pill tone="warn">{t('rd.unreachable')}</Pill>}</div>
                 <div className="num truncate text-[12px] text-mute">{c.username ? c.username + '@' : ''}{c.host}:{c.port}{c.last_used ? ' · ' + t('rd.last_used', { v: datetime(c.last_used) }) : ''}</div>
               </div>
               <span className="flex gap-1" onClick={(e) => e.stopPropagation()}>

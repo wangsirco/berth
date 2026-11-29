@@ -84,13 +84,15 @@ func (a *App) panelServicesState(ctx context.Context, host string) []panelServic
 			MemBytes int64  `json:"mem_bytes"`
 		} `json:"items"`
 	}
-	a.call(ctx, host, "GET", "/v1/system/services", nil, &svcs)
 	var ctrs []struct {
 		Project  string `json:"project"`
 		State    string `json:"state"`
 		MemBytes int64  `json:"mem_bytes"`
 	}
+	done := make(chan struct{}) // both lists at once
+	go func() { a.call(ctx, host, "GET", "/v1/system/services", nil, &svcs); close(done) }()
 	a.call(ctx, host, "GET", "/v1/docker/containers", nil, &ctrs)
+	<-done
 	out := []panelService{}
 	for _, s := range panelServices {
 		found := false

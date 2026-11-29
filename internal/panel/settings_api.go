@@ -82,6 +82,15 @@ var settingDefs = map[string]settingDef{
 	"security.waf_ban":          {validate: boolSetting},
 	"cloudflare.sync_auto_bans": {validate: boolSetting},
 	"wharf.sync_auto_bans":      {validate: boolSetting},
+	// registered domains whose expiry is not worth a reminder any more (comma list)
+	"domains.ignore_expiry": {validate: func(v string) error {
+		for _, d := range splitList(v) {
+			if !regexp.MustCompile(`^[a-z0-9.-]{1,253}$`).MatchString(d) {
+				return errs.New(400, "settings.bad_name", "name", d)
+			}
+		}
+		return nil
+	}},
 	"cloudflare.ban_integration": {validate: func(v string) error {
 		if v != "" && !regexp.MustCompile(`^[a-z0-9_-]{1,40}$`).MatchString(v) {
 			return errs.New(400, "dns.account_not_found", "id", v)

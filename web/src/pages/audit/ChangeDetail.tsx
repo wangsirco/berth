@@ -1,7 +1,7 @@
 import { DiffView } from '@/components/change/DiffView'
 import { EquivCommand } from '@/components/change/EquivCommand'
 import { RiskBadge } from '@/components/change/RiskBadge'
-import { Pill } from '@/components/ui/Box'
+import { Notice, Pill } from '@/components/ui/Box'
 import { datetime } from '@/lib/format'
 import { usePick, useT } from '@/lib/i18n'
 import type { Change } from '@/lib/types'
@@ -29,6 +29,7 @@ export function ChangeDetail({ c }: { c: Change }) {
         {kv('ID', <span className="num">{c.id}</span>)}
       </div>
       <div className="space-y-3 px-4">
+        {c.status === 'failed' && pick(c.error_text) && <Notice tone="bad">{pick(c.error_text)}</Notice>}
         {c.plan.affected?.length > 0 && <p className="text-[13px]"><b className="font-semibold">{t('change.affected')}：</b>{c.plan.affected.map((o) => `${t('obj.' + o.type)} ${o.name || o.id}`).join('、')}</p>}
         {c.plan.files?.filter((f) => f.unified).map((f) => <DiffView key={f.path} diff={f.unified} path={f.path} />)}
         {c.plan.commands?.length > 0 && <pre className="num overflow-auto rounded-[var(--radius-box)] border border-line bg-soft px-3 py-2 text-[12px]">{c.plan.commands.join('\n')}</pre>}

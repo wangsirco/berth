@@ -226,20 +226,37 @@ export function SqliteFound({ onAdd }: { onAdd: (path: string, name: string) => 
   const items = (f.data?.items ?? []).filter((x) => !x.registered)
   if (items.length === 0) return null
   const nameOf = (x: Found) => ((x.project || x.site || '') + '-' + x.path.split('/').pop()!.replace(/\.[^.]+$/, '')).replace(/^-/, '').replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 60)
+  // grouped by project (or site); copies made by rehearsals stay folded away
+  const groups = new Map<string, Found[]>()
+  for (const x of items) {
+    const g = x.project ? t('sqlite.of_project', { p: x.project }) : x.site ? t('sqlite.of_site', { s: x.site }) : t('sqlite.other_files')
+    groups.set(g, [...(groups.get(g) ?? []), x])
+  }
+  const copy = (x: Found) => /rehearsal|\.bak|backup/i.test(x.path)
+  const row = (x: Found) => (
+    <Row key={x.path}>
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#3a6f8f] text-[11px] font-bold text-white">SQL</span>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13.5px] font-semibold">{x.path.split('/').pop()}</div>
+        <div className="num truncate text-[12px] text-mute">{x.path} · {bytes(x.bytes)} · {ago(x.modified, t)}</div>
+      </div>
+      {can(user, 'db.manage') && <Button size="sm" onClick={() => onAdd(x.path, nameOf(x))}>{t('sqlite.register')}</Button>}
+    </Row>
+  )
   return (
     <Box title={t('sqlite.found')} count={items.length}>
       <p className="border-b border-line px-4 py-2 text-[12.5px] text-mute">{t('sqlite.found_hint')}</p>
-      {items.map((x) => (
-        <Row key={x.path}>
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#3a6f8f] text-[11px] font-bold text-white">SQL</span>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-[13.5px] font-semibold">{x.path.split('/').pop()}
-              {x.project && <Pill>{t('sqlite.of_project', { p: x.project })}</Pill>}{x.site && <Pill>{t('sqlite.of_site', { s: x.site })}</Pill>}</div>
-            <div className="num truncate text-[12px] text-mute">{x.path} · {bytes(x.bytes)} · {x.owner} · {ago(x.modified, t)}</div>
-          </div>
-          {can(user, 'db.manage') && <Button size="sm" onClick={() => onAdd(x.path, nameOf(x))}>{t('sqlite.register')}</Button>}
-        </Row>
-      ))}
+      {[...groups].map(([g, list]) => {
+        const main = list.filter((x) => !copy(x))
+        const copies = list.filter(copy)
+        return (
+          <details key={g} className="border-b border-line last:border-b-0" open={groups.size <= 2}>
+            <summary className="cursor-pointer px-4 py-2 text-[13px] font-semibold">{g} <span className="font-normal text-mute">· {list.length}</span></summary>
+            {main.map(row)}
+            {copies.length > 0 && <details className="px-4 pb-2 text-[12.5px] text-mute"><summary className="cursor-pointer">{t('sqlite.copies', { n: copies.length })}</summary>{copies.map(row)}</details>}
+          </details>
+        )
+      })}
     </Box>
   )
 }

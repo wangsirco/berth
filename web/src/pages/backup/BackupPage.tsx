@@ -19,6 +19,8 @@ import { useApi } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
 import { useEvents } from '@/lib/useEvents'
 import { ReauthProvider, useReauth } from '../account/reauth'
+import { ImportDialog } from '@/components/import/ImportDialog'
+import { describeCron } from '@/lib/cron'
 
 interface Target { id: number; name: string; kind: string; where: string }
 interface Run { id: number; kind: string; status: string; snapshot?: string; bytes: number; message?: string; started: number; finished?: number }
@@ -42,8 +44,23 @@ export default function BackupPage() {
       <TabBar label={t('nav.backup')} value={tab} items={tabs.map((x) => ({ value: x, label: t('backup.tab_' + (x || 'jobs')), to: hostPath(host, 'backup' + (x ? '/' + x : '')) }))} />
       {tab === '' && <ReauthProvider><Backups /></ReauthProvider>}
       {tab === 'restore' && <Restore />}
-      {tab === 'migrate' && <Migrate />}
+      {tab === 'migrate' && <><ImportFromPanels /><Migrate /></>}
     </div>
+  )
+}
+
+// ImportFromPanels: coming from 1Panel, Nginx Proxy Manager or a Caddyfile — found where
+// people look when they move, not only in the settings.
+function ImportFromPanels() {
+  const t = useT()
+  const [importing, setImporting] = useState<'1panel' | 'npm' | 'caddyfile' | null>(null)
+  return (
+    <Box title={t('import.title')}>
+      <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-[12.5px] text-mute">{t('welcome.import_from')}
+        {(['1panel', 'npm', 'caddyfile'] as const).map((x) => <Button key={x} size="sm" onClick={() => setImporting(x)}>{x === '1panel' ? '1Panel' : x === 'npm' ? 'Nginx Proxy Manager' : 'Caddyfile'}</Button>)}
+      </div>
+      {importing && <ImportDialog initial={importing} onClose={() => setImporting(null)} />}
+    </Box>
   )
 }
 
@@ -56,6 +73,9 @@ function Backups() {
   const data = useApi<{ targets: Target[]; jobs: Job[] }>('/api/v1/backups')
   const tools = useApi<{ restic?: string; rclone?: string }>(`/api/v1/hosts/${host}/backup/tools`, [host])
   const [editTarget, setEditTarget] = useState<Target | 'new' | null>(null)
+  const [thenJob, setThenJob] = useState(false)
+  // a job needs somewhere to go: with no destination yet, make one first, then the job
+  const newJob = () => { if ((data.data?.targets.length ?? 0) > 0) setEditJob('new'); else { setThenJob(true); setEditTarget('new') } }
   const [editJob, setEditJob] = useState<Job | 'new' | null>(() => (new URLSearchParams(location.search).get('new') === '1' ? 'new' : null))
   const prefill = (() => { const q = new URLSearchParams(location.search); return q.get('path') ? { name: q.get('name') ?? '', sources: [{ type: 'path' as const, ref: q.get('path')! }] } : undefined })()
   const [open, setOpen] = useState<Job | null>(null)
@@ -69,13 +89,13 @@ function Backups() {
         <Notice tone="warn"><div className="flex flex-wrap items-center gap-2"><span>{t('backup.no_tools')}</span>
           {manage && <Button size="sm" variant="primary" onClick={() => run('backup.tools.install', {}, { host, onDone: reload })}>{t('action.backup.tools.install')}</Button>}</div></Notice>
       )}
-      <Box title={t('backup.jobs')} count={data.data?.jobs.length} right={manage && (data.data?.targets.length ?? 0) > 0 && <Button size="sm" variant="primary" onClick={() => setEditJob('new')}>{t('backup.new_job')}</Button>}>
-        {data.data?.jobs.length === 0 && <Empty title={t('backup.no_jobs')}>{t('backup.no_jobs_hint')}</Empty>}
+      <Box title={t('backup.jobs')} count={data.data?.jobs.length} right={manage && <Button size="sm" variant="primary" onClick={newJob}>{t('backup.new_job')}</Button>}>
+        {data.data?.jobs.length === 0 && <Empty title={t('backup.no_jobs')} action={manage ? <Button variant="primary" onClick={newJob}>{t('backup.new_job')}</Button> : undefined}>{(data.data?.targets.length ?? 0) > 0 ? t('backup.no_jobs_hint') : t('backup.no_jobs_first_target')}</Empty>}
         {data.data?.jobs.map((j) => (
           <Row key={j.id} onClick={() => setOpen(j)}>
             <Dot state={runDot(j.last_run)} />
             <div className="min-w-0 flex-1">
-              <div className="text-[13.5px] font-semibold">{j.name} <span className="font-normal text-mute">→ {j.target_name} · {j.cron || t('backup.manual')}</span></div>
+              <div className="text-[13.5px] font-semibold">{j.name} <span className="font-normal text-mute">→ {j.target_name} · {j.cron ? describeCron(j.cron, t) : t('backup.manual')}</span></div>
               <div className="truncate text-[12px] text-mute">
                 {j.last_run ? t('backup.last', { ago: ago(j.last_run.started, t), status: t('backup.st_' + j.last_run.status) }) + (j.last_run.bytes ? ' · +' + bytes(j.last_run.bytes) : '') : t('backup.never')}
                 {j.drill && ' · ' + (j.last_drill ? t('backup.last_drill', { ago: ago(j.last_drill.started, t), status: t('backup.st_' + j.last_drill.status) }) : t('backup.drill_monthly'))}
@@ -87,7 +107,7 @@ function Backups() {
         ))}
       </Box>
       <Box title={t('backup.targets')} count={data.data?.targets.length} right={manage && <Button size="sm" onClick={() => setEditTarget('new')}>{t('backup.new_target')}</Button>}>
-        {data.data?.targets.length === 0 && <Empty title={t('backup.no_targets')}>{t('backup.no_targets_hint')}</Empty>}
+        {data.data?.targets.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setEditTarget('new')}>{t('backup.new_target')}</Button> : undefined} title={t('backup.no_targets')}>{t('backup.no_targets_hint')}</Empty>}
         {data.data?.targets.map((x) => (
           <Row key={x.id}>
             <div className="min-w-0 flex-1"><div className="text-[13.5px] font-semibold">{x.name} <span className="font-normal text-mute">· {t('backup.kind_' + x.kind)}</span></div><div className="num truncate text-[12px] text-mute">{x.where}</div></div>
@@ -99,7 +119,7 @@ function Backups() {
           </Row>
         ))}
       </Box>
-      {editTarget && <TargetDialog target={editTarget === 'new' ? undefined : editTarget} onClose={() => setEditTarget(null)} onDone={reload} />}
+      {editTarget && <TargetDialog target={editTarget === 'new' ? undefined : editTarget} onClose={() => { setEditTarget(null); setThenJob(false) }} onDone={() => { void reload(); if (thenJob) { setThenJob(false); setTimeout(() => setEditJob('new'), 300) } }} />}
       {editJob && <JobDialog job={editJob === 'new' ? undefined : editJob} targets={data.data?.targets ?? []} prefill={editJob === 'new' ? prefill : undefined} onClose={() => setEditJob(null)} onDone={reload} />}
       {open && <JobDrawer job={open} onClose={() => setOpen(null)} onEdit={(j) => { setOpen(null); setEditJob(j) }} />}
       {key && <Dialog open onOpenChange={(o) => !o && setKey(null)} title={t('backup.recovery_key')} footer={<Button className="ml-auto" onClick={() => setKey(null)}>{t('common.close')}</Button>}>
@@ -115,7 +135,7 @@ function Backups() {
 
 const REMOTES = ['drive', 'onedrive', 'dropbox', 'webdav', 'box', 'pcloud', 'mega'] as const
 
-function TargetDialog({ target, onClose, onDone }: { target?: Target; onClose: () => void; onDone: () => void }) {
+export function TargetDialog({ target, onClose, onDone }: { target?: Target; onClose: () => void; onDone: () => void }) {
   const t = useT()
   const run = useChange()
   const { host } = useHost()

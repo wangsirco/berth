@@ -25,6 +25,19 @@ export const SERIES = ['#2f6fd6', '#d9622b', '#2f9a6a', '#8b5cc8', '#c4970f', '#
 export const colorFor = (names: string[], name: string) => SERIES[Math.max(0, [...names].sort().indexOf(name)) % SERIES.length]
 
 // LineChart: thin lines over time, one axis, hover shows every series at that moment
+// segments splits a series where the time between two samples is far longer than usual.
+export function segments<P extends { ts: number }>(pts: P[]): P[][] {
+  if (pts.length < 3) return [pts]
+  const steps = pts.slice(1).map((p, i) => p.ts - pts[i].ts).sort((a, b) => a - b)
+  const usual = steps[Math.floor(steps.length / 2)] || 1
+  const out: P[][] = [[pts[0]]]
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i].ts - pts[i - 1].ts > usual * 3) out.push([])
+    out[out.length - 1].push(pts[i])
+  }
+  return out
+}
+
 export function LineChart({ series, height = 140, fmt, max, label }: {
   series: { name: string; color: string; points: { ts: number; v: number }[] }[]; height?: number; fmt: (v: number) => string; max?: number; label: string
 }) {
@@ -52,8 +65,9 @@ export function LineChart({ series, height = 140, fmt, max, label }: {
         }} onMouseLeave={() => setHover(null)}>
         {[0.5, 1].map((f) => <line key={f} x1={0} x2={W} y1={y(top * f)} y2={y(top * f)} stroke="var(--line)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />)}
         {series.map((s) => (
-          <polyline key={s.name} fill="none" stroke={s.color} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round"
-            points={s.points.map((p) => `${x(p.ts).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')} />
+          // a gap in the samples (the VM was off, the panel restarted) stays a gap, not a slope
+          segments(s.points).map((seg, i) => <polyline key={s.name + i} fill="none" stroke={s.color} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round"
+            points={seg.map((p) => `${x(p.ts).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')} />)
         ))}
         {at != null && <line x1={x(at)} x2={x(at)} y1={0} y2={height} stroke="var(--mute)" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
       </svg>

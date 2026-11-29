@@ -59,7 +59,7 @@ export default function PipelinePage() {
         right={tab === '' && manage && <Button size="sm" variant="primary" onClick={() => setEdit('new')}>＋ {t('action.pipeline.create')}</Button>} />
       {tab === '' && <Box title={t('nav.pipeline')} count={list.data?.items.length}>
         {list.error && <Notice tone="bad">{list.error.message}</Notice>}
-        {list.data?.items.length === 0 && <Empty title={t('pipeline.none')}>{t('pipeline.none_hint')}</Empty>}
+        {list.data?.items.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setEdit('new')}>{t('action.pipeline.create')}</Button> : undefined} title={t('pipeline.none')}>{t('pipeline.none_hint')}</Empty>}
         {list.data?.items.map((p) => (
           <Row key={p.id} onClick={() => nav(hostPath(host, 'pipeline/p/' + encodeURIComponent(p.name)))}>
             <Dot state={p.last_run ? runDot(p.last_run.status) : 'off'} />

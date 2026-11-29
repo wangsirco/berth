@@ -9,6 +9,7 @@ import { post } from '@/lib/api'
 import { ago } from '@/lib/format'
 import { useApi, useInterval } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
+import { ServersTabs } from '@/components/shell/ServersTabs'
 import { useEvents } from '@/lib/useEvents'
 
 interface HostRow { name: string; online: boolean; last_seen: number; remote?: boolean; version?: string; arch?: string; addr?: string; caps?: { OS: string; Arch: string }; upgrade?: string }
@@ -23,6 +24,7 @@ export default function HostsPage() {
   useEvents(['host.online', 'host.offline', 'change.done'], () => void list.reload())
   return (
     <div className="space-y-3">
+      <ServersTabs value="hosts" />
       <Box title={t('hosts.title')} count={list.data?.items.length} right={<Button size="sm" variant="primary" onClick={() => setAdding(true)}>＋ {t('hosts.add')}</Button>}>
         {list.data?.items.map((h) => (
           <Row key={h.name}>

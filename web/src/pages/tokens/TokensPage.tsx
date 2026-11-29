@@ -30,12 +30,13 @@ export default function TokensPage() {
     <div className="space-y-4">
       {shown && <TokenShown token={shown.token} item={shown.item} onClose={() => setShown(null)} />}
       <Box title={t('nav.tokens')} count={list.data?.items.filter(active).length} right={<Button size="sm" variant="primary" onClick={() => setCreating(true)}>{t('tokens.new')}</Button>}>
-        {list.data?.items.length === 0 && <Empty title={t('tokens.none')}>{t('tokens.none_hint')}</Empty>}
+        {list.data?.items.length === 0 && <Empty action={<Button variant="primary" onClick={() => setCreating(true)}>{t('tokens.new')}</Button>} title={t('tokens.none')}>{t('tokens.none_hint')}</Empty>}
         {list.data?.items.map((x) => (
           <Row key={x.id} className={active(x) ? '' : 'opacity-60'} onClick={() => setTimeline(x)}>
             <span className={'size-2 shrink-0 rounded-full ' + (working.has(x.id) ? 'animate-pulse bg-acc' : x.last_used_at && now - x.last_used_at < 86400 ? 'bg-ok' : 'bg-line')} title={working.has(x.id) ? t('ai.working') : undefined} />
             <div className="min-w-0 flex-1">
-              <div className="text-[13.5px] font-semibold">{x.name} <span className="num font-normal text-mute">{x.prefix}…</span>{working.has(x.id) && <span className="ml-2 text-[12px] font-normal text-acc">{t('ai.working')}</span>}</div>
+              <div className="text-[13.5px] font-semibold">{x.name} <span className="num font-normal text-mute">{x.prefix}…</span>{working.has(x.id) && <span className="ml-2 text-[12px] font-normal text-acc">{t('ai.working')}</span>}
+                {x.scopes.filter((s) => s.endsWith(':write')).length > 6 && <span className="ml-2 text-[12px] font-normal text-warn" title={t('tokens.broad_hint')}>{t('tokens.broad')}</span>}</div>
               <div className="text-[12px] text-mute">
                 {x.scopes.length ? x.scopes.join(' ') : t('tokens.no_scopes')}
                 {' · '}{x.expires_at ? t('tokens.expires', { when: datetime(x.expires_at) }) : t('tokens.forever')}

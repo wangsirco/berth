@@ -21,6 +21,9 @@ import { cx } from '../ui/cx'
 import { hostPath, useHost } from './host'
 import { navGroups } from './nav'
 
+
+// hostLabel: "local" is an internal name; people see 本机 (this server).
+export const hostLabel = (name: string, t: (k: string) => string) => (name === 'local' ? t('shell.this_host') : name)
 export const ICONS: Record<string, LucideIcon> = {
   overview: House, sites: Globe, projects: Rocket, domains: AtSign, containers: Boxes, store: Store, vms: Monitor, db: Database, files: Folder,
   pipeline: GitBranch, dev: Code2, remote: MonitorSmartphone, backup: ArchiveRestore, network: ShieldCheck, security: ShieldAlert, monitor: Bell,
@@ -51,7 +54,7 @@ export function Sidebar({ onSearch, onTerminal, onTasks, counts, panelName, onNa
   const sys = info?.caps ? [info.caps.OS && `${info.caps.OS} ${info.caps.OSVersion}`, info.caps.Arch].filter(Boolean).join(' · ') : ''
   const loc = useLocation()
   const [folded, setFolded] = useState<Record<string, boolean>>(() => {
-    try { return JSON.parse(localStorage.getItem('berth.nav.fold') ?? '') } catch { return { net: true, build: true } }
+    try { return JSON.parse(localStorage.getItem('berth.nav.fold') ?? '') } catch { return {} } // every group open at first: nothing hidden from a newcomer
   })
   const fold = (k: string) => { const n = { ...folded, [k]: !folded[k] }; setFolded(n); localStorage.setItem('berth.nav.fold', JSON.stringify(n)) }
   const here = (path: string) => loc.pathname.startsWith(hostPath(host, path))
@@ -78,13 +81,13 @@ export function Sidebar({ onSearch, onTerminal, onTasks, counts, panelName, onNa
         <button className="mb-2 flex w-full items-center gap-2.5 rounded-xl border border-line bg-card px-2.5 py-2 text-left" aria-label={t('shell.switch_host')}>
           <span className={cx('size-2 shrink-0 rounded-full', info?.online === false ? 'bg-mute' : 'bg-ok')} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13.5px] font-semibold leading-tight">{host}</span>
+            <span className="block truncate text-[13.5px] font-semibold leading-tight">{hostLabel(host, t)}</span>
             {sys && <span className="block truncate text-[12px] text-mute">{sys}</span>}
           </span>
           <ChevronsUpDown className="size-4 shrink-0 text-mute" />
         </button>}
         items={[
-          ...hosts.filter((h) => !h.peer).map((h) => ({ label: <span className="inline-flex items-center gap-2"><SignalFlag name={h.name} size={14} />{h.name}{!h.online && <span className="text-xs text-mute">{t('shell.offline')}</span>}</span>, onClick: () => go(hostPath(h.name, 'overview')) })),
+          ...hosts.filter((h) => !h.peer).map((h) => ({ label: <span className="inline-flex items-center gap-2"><SignalFlag name={h.name} size={14} />{hostLabel(h.name, t)}{!h.online && <span className="text-xs text-mute">{t('shell.offline')}</span>}</span>, onClick: () => go(hostPath(h.name, 'overview')) })),
           // servers handed over by linked panels, one group per panel
           ...[...new Set(hosts.filter((h) => h.peer).map((h) => h.peer!.name))].flatMap((peer) => ['sep' as const,
             { label: <span className="text-[11.5px] text-mute">{t('shell.from_panel', { name: peer })}</span>, onClick: () => go('/local/links'), disabled: false },

@@ -1,6 +1,6 @@
 import { Menu as MenuIcon } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Navigate, Outlet, useNavigate, useParams } from 'react-router-dom'
+import { Navigate, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { can, useAuth } from '@/lib/auth'
 import { useApi } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
@@ -31,6 +31,7 @@ function typing(e: KeyboardEvent) {
 }
 
 export function Shell() {
+  const loc = useLocation()
   const t = useT()
   const nav = useNavigate()
   const { user } = useAuth()
@@ -69,7 +70,7 @@ export function Shell() {
               ? hosts.data && <Empty title={t('shell.no_host', { host })} action={<Button onClick={() => nav('/local/overview')}>{t('shell.to_local')}</Button>} />
               : <><NameBanners /><FirewallPending host={host} />{user?.needs_2fa && (user.passkeys_elsewhere?.length
                 ? <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-[var(--radius-box)] border border-bad bg-bad/10 px-3.5 py-2.5 text-[13px]" data-passkey-here-banner><b>{t('pub.banner_here', { here: user.here ?? '' })}</b><span className="text-mute">{t('pub.banner_here_d', { names: user.passkeys_elsewhere.join('、') })}</span><Button size="sm" variant="primary" className="ml-auto" onClick={() => nav('/account?passkey=add')}>{t('pub.banner_here_btn')}</Button></div>
-                : <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-[var(--radius-box)] border border-bad bg-bad/10 px-3.5 py-2.5 text-[13px]"><b>{t('pub.banner')}</b><span className="text-mute">{t('pub.banner_d')}</span><Button size="sm" variant="primary" className="ml-auto" onClick={() => nav('/account')}>{t('pub.banner_btn')}</Button></div>)}<PageTitle /><Outlet /></>}</main>
+                : <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-[var(--radius-box)] border border-bad bg-bad/10 px-3.5 py-2.5 text-[13px]"><b>{t('pub.banner')}</b><span className="text-mute">{t('pub.banner_d')}</span><Button size="sm" variant="primary" className="ml-auto" onClick={() => nav('/account')}>{t('pub.banner_btn')}</Button></div>)}<PageTitle /><Suspense key={loc.pathname.split('/').slice(0, 3).join('/')} fallback={<PageLoading />}><Outlet /></Suspense></>}</main>
           </div>
         </div>
         <Drawer open={menu} onOpenChange={setMenu} side="left" title={t('shell.nav')} className="bg-soft">
@@ -94,4 +95,14 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
   if (!user) return <Navigate to="/login" replace />
   if (user.simple && !['/wall', '/account', '/screen'].some((p) => location.pathname.startsWith(p))) return <Navigate to="/wall" replace />
   return <>{children}</>
+}
+
+// PageLoading: shown at once while a page's code arrives, so a click never looks ignored.
+function PageLoading() {
+  return (
+    <div className="space-y-3" aria-busy="true">
+      <div className="h-1 w-full overflow-hidden rounded bg-line"><div className="h-full w-1/3 animate-[berth-slide_1s_ease-in-out_infinite] bg-acc" /></div>
+      {[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-[var(--radius-box)] bg-soft" />)}
+    </div>
+  )
 }

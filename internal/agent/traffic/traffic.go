@@ -32,6 +32,8 @@ type Counters struct {
 	ID   string `json:"id"`
 	RX   uint64 `json:"rx"`
 	TX   uint64 `json:"tx"`
+	// HostNet: network_mode host; it has no traffic of its own to count
+	HostNet bool `json:"host_network,omitempty"`
 }
 
 // netDev sums /proc/<pid>/net/dev over all interfaces but lo.

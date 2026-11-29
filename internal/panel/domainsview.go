@@ -78,6 +78,7 @@ type domRoot struct {
 	ZoneID    string   `json:"zone_id,omitempty"`
 	Expires   int64    `json:"expires,omitempty"`
 	Registrar string   `json:"registrar,omitempty"`
+	NoRemind  bool     `json:"no_remind,omitempty"` // the owner said not to remind about its expiry
 	Subs      []domSub `json:"subs"`
 	Zone      bool     `json:"zone"` // listed by a DNS account
 }
@@ -283,6 +284,7 @@ func (a *App) domainsOverview(ctx context.Context, host string) ([]domRoot, erro
 	out := make([]domRoot, 0, len(roots))
 	for _, dr := range roots {
 		dr.Expires, dr.Registrar = a.rdapCached(dr.Root)
+		dr.NoRemind = contains(splitList(a.setting("domains.ignore_expiry")), dr.Root)
 		sort.Slice(dr.Subs, func(i, j int) bool { return dr.Subs[i].Name < dr.Subs[j].Name })
 		out = append(out, *dr)
 	}

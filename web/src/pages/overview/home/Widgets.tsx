@@ -6,6 +6,7 @@ import { Spark } from '@/components/charts/Spark'
 import { starLabel } from '@/components/shell/PageTitle'
 import { ICONS } from '@/components/shell/Sidebar'
 import { hostPath, useHost } from '@/components/shell/host'
+import { useChange } from '@/components/change/ChangeDialog'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { Field, Input } from '@/components/ui/Field'
@@ -139,7 +140,7 @@ export function LoadWidget({ h, live, size }: { h?: Host; live: Host[]; size: Si
 interface Summary {
   traffic_today: { rx: number; tx: number; top: { name: string; rx: number; tx: number }[] }
   security: { bans: number; auth_failures: number; waf_blocked: number }
-  certs_expiring: number; backup_last?: { status: string; finished: number }; uptime: { up: number; down: number }
+  certs_expiring: number; backup_last?: { status: string; finished: number }; uptime: { up: number; down: number; unwatched?: number }
 }
 function useSummary() {
   const { host } = useHost()
@@ -165,6 +166,7 @@ export function TrafficWidget() {
 
 export function HealthWidget() {
   const t = useT()
+  const run = useChange()
   const { host } = useHost()
   const s = useSummary()
   const issues: string[] = []
@@ -176,6 +178,9 @@ export function HealthWidget() {
       {!s ? <div className="text-mute">—</div> : issues.length === 0
         ? <div className="flex items-center gap-2 text-ok"><CircleCheck className="size-7" /><div><div className="text-[15px] font-semibold">{t('home.healthy')}</div><div className="text-[12px] text-mute">{t('dash.all_good', { up: s.uptime.up })}</div></div></div>
         : <div className="flex items-start gap-2 text-bad"><ShieldAlert className="mt-0.5 size-6 shrink-0" /><div className="space-y-0.5 text-[12.5px]">{issues.map((x) => <div key={x}>{x}</div>)}</div></div>}
+      {s && (s.uptime.unwatched ?? 0) > 0 && <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px] text-warn" onClick={(e) => e.preventDefault()}>
+        {t('dash.unwatched', { n: s.uptime.unwatched! })}
+        <Button size="sm" onClick={(e) => { e.preventDefault(); e.stopPropagation(); run('uptime.bulk', {}, { host }) }}>{t('action.uptime.bulk')}</Button></div>}
       {s && <p className="mt-2 text-[12px] text-mute">{t('dash.security_detail', { fails: s.security.auth_failures, waf: s.security.waf_blocked })}</p>}
     </WCard>
   )

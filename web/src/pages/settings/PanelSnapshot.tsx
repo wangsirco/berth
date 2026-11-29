@@ -2,6 +2,8 @@ import { Archive } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { hostPath } from '@/components/shell/host'
+import { useApi } from '@/lib/hooks'
+import { JobDialog, TargetDialog } from '../backup/BackupPage'
 import { Box, Notice } from '@/components/ui/Box'
 import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
@@ -38,8 +40,25 @@ function Inner() {
       <div className="px-4 pb-3">
         <Button variant="primary" disabled={!ok || busy} onClick={() => void go()}><Archive className="size-3.5" />{busy ? t('snapshot.working') : t('snapshot.download')}</Button>
         <p className="mt-2 text-[12px] text-mute">{t('snapshot.restore_hint')} <code className="num">sudo berth restore-panel berth-….berthsnap</code></p>
-        <p className="mt-1 text-[12px] text-mute">{t('snapshot.scheduled_hint')} <Link className="text-acc hover:underline" to={hostPath('local', 'backup')}>{t('snapshot.to_backup')}</Link></p>
+        <PanelBackupLine />
       </div>
     </Box>
+  )
+}
+
+// PanelBackupLine: whether the panel itself is backed up on a schedule, and one button to do it.
+function PanelBackupLine() {
+  const t = useT()
+  const b = useApi<{ targets: { id: number; name: string; kind: string; where: string }[]; jobs: { id: number; name: string; sources: { type: string }[] }[] }>('/api/v1/backups')
+  const [step, setStep] = useState<'' | 'target' | 'job'>('')
+  if (!b.data) return null
+  const job = b.data.jobs.find((j) => j.sources.some((s) => s.type === 'panel'))
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-mute">
+      {job ? <>{t('snapshot.scheduled_by', { job: job.name })} <Link className="text-acc hover:underline" to={hostPath('local', 'backup')}>{t('snapshot.to_backup')}</Link></>
+        : <>{t('snapshot.scheduled_hint')} <Button size="sm" onClick={() => setStep(b.data!.targets.length ? 'job' : 'target')}>{t('snapshot.schedule_now')}</Button></>}
+      {step === 'target' && <TargetDialog onClose={() => setStep('')} onDone={() => { void b.reload(); setStep('job') }} />}
+      {step === 'job' && <JobDialog targets={b.data.targets as never} prefill={{ name: t('snapshot.job_name'), sources: [{ type: 'panel', ref: '' }] as never }} onClose={() => setStep('')} onDone={() => { setStep(''); void b.reload() }} />}
+    </div>
   )
 }

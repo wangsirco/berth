@@ -47,7 +47,7 @@ export function CertsTab() {
   return (
     <div className="space-y-4">
       <Box title={t('certs.managed')} count={list.data?.items.length} right={manage && <Button size="sm" variant="primary" onClick={() => setCreate('new')}>{t('certs.add')}</Button>}>
-        {list.data?.items.length === 0 && <Empty title={t('certs.none')}>{t('certs.none_hint')}</Empty>}
+        {list.data?.items.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setCreate('new')}>{t('certs.add')}</Button> : undefined} title={t('certs.none')}>{t('certs.none_hint')}</Empty>}
         {list.data?.items.map((c) => (
           <Row key={c.id}>
             <div className="min-w-0 flex-1">

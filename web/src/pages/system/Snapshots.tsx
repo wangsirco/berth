@@ -41,7 +41,7 @@ export function Snapshots() {
       )}
       <Box title={t('snapui.title')} count={st.snapshots.length}
         right={manage && <Button size="sm" variant="primary" onClick={() => run('system.snapshot.create', { reason: t('snapui.by_hand') }, { host })}><Camera className="size-3.5" />{t('action.system.snapshot.create')}</Button>}>
-        {st.snapshots.length === 0 && <Empty title={t('snapui.none')}>{t('snapui.none_hint')}</Empty>}
+        {st.snapshots.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => run('system.snapshot.create', { reason: t('snapui.by_hand') }, { host })}><Camera className="size-3.5" />{t('action.system.snapshot.create')}</Button> : undefined} title={t('snapui.none')}>{t('snapui.none_hint')}</Empty>}
         {st.snapshots.map((s) => (
           <div key={s.id} className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-[12.5px] last:border-b-0">
             <div className="min-w-0 flex-1">

@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { Navigate } from 'react-router-dom'
-import { HostDashboard } from '../overview/HostDashboard'
+import { Link, Navigate } from 'react-router-dom'
 import { Packages } from './Packages'
 import { Snapshots } from './Snapshots'
 import { DriftNotice } from '@/components/drift/DriftNotice'
@@ -43,7 +42,9 @@ export default function SystemPage() {
   return (
     <div className="space-y-4">
       <TabBar label={t('nav.system')} value={tab} onChange={go} items={TABS.map((x) => ({ value: x, label: t('system.tab_' + x) }))} />
-      {tab === 'overview' && <><DriftNotice host={host} /><div className="mb-6"><HostDashboard /></div><Overview /></>}
+      {tab === 'overview' && <><DriftNotice host={host} />
+        <p className="text-[12.5px] text-mute">{t('system.load_elsewhere')} <Link className="text-acc hover:underline" to={hostPath(host, 'overview')}>{t('nav.overview')}</Link> · <Link className="text-acc hover:underline" to={hostPath(host, 'resources')}>{t('nav.resources')}</Link></p>
+        <Overview /></>}
       {tab === 'nics' && <Nics />}
       {tab === 'services' && <Services />}
       {tab === 'processes' && <Processes />}

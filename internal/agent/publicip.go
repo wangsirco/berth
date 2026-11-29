@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -96,6 +97,45 @@ func registerPublicIP(s *Server) {
 		}
 		WriteJSON(w, 200, map[string]any{"ip": ip, "agree": agree, "sources": total})
 	})
+	// every real interface's own public address: two lines out (two NICs, two WANs) show
+	// up as two entries; interfaces that share one way out collapse into one
+	s.Handle("GET /v1/net/public-ips", func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		type out struct {
+			Iface string `json:"iface"`
+			IP    string `json:"ip"`
+		}
+		ifs, _ := net.Interfaces()
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		res := []out{}
+		for _, ifc := range ifs {
+			if !publicCandidate(ifc) {
+				continue
+			}
+			wg.Add(1)
+			go func(name string) {
+				defer wg.Done()
+				ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+				defer cancel()
+				if ip, _, _, err := PublicIPVia(ctx, "4", PublicIPSources["4"], name); err == nil && ip != "" {
+					mu.Lock()
+					res = append(res, out{name, ip})
+					mu.Unlock()
+				}
+			}(ifc.Name)
+		}
+		wg.Wait()
+		sort.Slice(res, func(i, j int) bool { return res[i].Iface < res[j].Iface })
+		seen := map[string]bool{}
+		uniq := []out{}
+		for _, x := range res {
+			if !seen[x.IP] {
+				seen[x.IP] = true
+				uniq = append(uniq, x)
+			}
+		}
+		WriteJSON(w, 200, uniq)
+	})
 	s.Handle("GET /v1/net/lan-ip", func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		WriteJSON(w, 200, map[string]string{"ip": LANIP()})
 	})
@@ -122,4 +162,24 @@ func LANIP() string {
 		}
 	}
 	return "0.0.0.0"
+}
+
+// publicCandidate: an interface that may lead out to the internet (up, has an IPv4
+// address, not loopback and not a bridge, veth or VPN made by Docker, Incus or Tailscale).
+func publicCandidate(ifc net.Interface) bool {
+	if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
+		return false
+	}
+	for _, p := range []string{"docker", "br-", "veth", "incusbr", "virbr", "tailscale", "cni", "flannel", "tun", "wg"} {
+		if strings.HasPrefix(ifc.Name, p) {
+			return false
+		}
+	}
+	addrs, _ := ifc.Addrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil {
+			return true
+		}
+	}
+	return false
 }

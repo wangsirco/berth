@@ -3,6 +3,7 @@ package panel
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/wangsirco/berth/internal/change"
 	"github.com/wangsirco/berth/internal/errs"
@@ -16,6 +17,8 @@ type changeView struct {
 	Title   map[string]string `json:"title"`
 	Summary map[string]string `json:"summary"`
 	Action  map[string]string `json:"action"`
+	// ErrorText: why a failed change failed, in words, in every UI language.
+	ErrorText map[string]string `json:"error_text,omitempty"`
 }
 
 func viewOf(c *change.Change) changeView {
@@ -26,10 +29,37 @@ func viewOf(c *change.Change) changeView {
 		Title: map[string]string{}, Summary: map[string]string{}, Action: map[string]string{}}
 	for _, l := range Locales {
 		v.Title[l] = T(l, "kind."+c.Kind, nil)
-		v.Summary[l] = T(l, c.Plan.Summary, c.Plan.SummaryP)
+		v.Summary[l] = T(l, c.Plan.Summary, readableParams(l, c.Plan.SummaryP))
 		v.Action[l] = T(l, "action."+c.Kind, nil)
 	}
+	if c.Status == "failed" {
+		var r struct {
+			Error *errs.E `json:"error"`
+		}
+		if json.Unmarshal(c.Result, &r) == nil && r.Error != nil {
+			v.ErrorText = map[string]string{}
+			for _, l := range Locales {
+				v.ErrorText[l] = T(l, r.Error.Code, r.Error.Params)
+			}
+		}
+	}
 	return v
+}
+
+// readableParams rewrites machine codes kept in a summary's parameters into words,
+// for records written before the words existed too (e.g. a ban reason "threat:90").
+func readableParams(locale string, p map[string]any) map[string]any {
+	r, _ := p["reason"].(string)
+	score, ok := strings.CutPrefix(r, "threat:")
+	if !ok {
+		return p
+	}
+	out := make(map[string]any, len(p))
+	for k, v := range p {
+		out[k] = v
+	}
+	out["reason"] = T(locale, "ban.reason_threat", map[string]any{"score": score})
+	return out
 }
 
 // runChange previews (?plan=1) or runs kind on host, after checking the caller may.

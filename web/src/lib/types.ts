@@ -41,6 +41,7 @@ export interface Change {
   title: L10n
   summary: L10n
   action: L10n
+  error_text?: L10n // why it failed, in words
 }
 
 export interface TaskView {

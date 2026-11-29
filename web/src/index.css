@@ -40,3 +40,4 @@ body { margin: 0; background: var(--canvas); color: var(--fg); font-family: var(
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @keyframes berth-pulse { 50% { opacity: .45; } }
+@keyframes berth-slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }

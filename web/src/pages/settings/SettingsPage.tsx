@@ -22,6 +22,14 @@ interface S { values: Record<string, string>; public: boolean; ca_fingerprint: s
 const TABS = ['', 'updates'] as const
 
 // Panel settings: general things, and 版本与更新.
+
+// what can be put behind an approval, in groups people recognise
+const APPROVAL_GROUPS: [string, string[]][] = [
+  ['firewall', ['firewall.*', 'ban.*']], ['ssh', ['ssh.*', 'sysuser.*']], ['users', ['user.*', 'token.*']],
+  ['sites', ['site.*', 'cert.*']], ['dns', ['dns.*', 'ddns.*', 'cf.*']], ['containers', ['compose.*', 'container.*', 'image.*']],
+  ['db', ['db.*']], ['vms', ['vm.*']], ['files', ['file.*', 'sftp.*', 'smb.*', 'webdav.*']],
+  ['backup', ['backup.*']], ['system', ['system.*', 'pkg.*', 'sysctl.*', 'disk.*', 'raid.*', 'swap.*']], ['panel', ['settings.*', 'panel.*', 'plugin.*']],
+]
 export default function SettingsPage() {
   const t = useT()
   const sub = (useParams()['*'] ?? '').split('/')[0]
@@ -69,16 +77,23 @@ function General() {
   const has = (k: string, x: string) => list(k).includes(x)
   const toggle = (k: string, x: string, on: boolean) => setV({ ...v, [k]: (on ? [...list(k).filter((y) => y !== x), x] : list(k).filter((y) => y !== x)).join(',') })
   return (
-    <div className="space-y-4">
+    <div className="grid gap-4 md:grid-cols-[170px_1fr]">
+      <nav aria-label={t('nav.settings')} className="flex gap-1 overflow-x-auto md:sticky md:top-4 md:flex-col md:self-start">
+        {SET_SECS.map((k) => <a key={k} href={'#set-' + k} className="shrink-0 rounded-[var(--radius-box)] px-3 py-1.5 text-[13px] hover:bg-soft">{t('settings.sec_' + k)}</a>)}
+      </nav>
+    <div className="min-w-0 space-y-4">
+      <div id="set-general" className="scroll-mt-4" />
       <Box title={t('settings.general')}>
         <Field label={t('welcome.panel_name')}><Input value={v['panel.name'] ?? ''} onChange={set('panel.name')} /></Field>
         <Field label={t('settings.default_locale')} className="pb-3">
           <Select value={v['panel.locale'] ?? ''} onChange={set('panel.locale')}><option value="">{t('settings.browser_locale')}</option>{LOCALES.map((l) => <option key={l} value={l}>{t('locale.' + l)}</option>)}</Select>
         </Field>
       </Box>
+      <div id="set-address" className="scroll-mt-4" />
       <Box title={t('access.title')}>
         <div className="px-4 py-2"><AccessCard publicField={<PanelAddress publicOnly lan={v['panel.lan_host'] ?? ''} pub={v['panel.public_host'] ?? ''} savedPub={orig['panel.public_host'] ?? ''} onChange={(k, x) => setV({ ...v, [k]: x })} />} /></div>
       </Box>
+      <div id="set-access" className="scroll-mt-4" />
       <Box title={t('settings.access')}>
         <Field label={t('welcome.public')}><PublicAccessSettings entry={orig['access.entry'] ?? ''} onSaved={() => void s.reload()} /></Field>
         <Field label={t('welcome.entry')} hint={t('welcome.entry_hint')}><Input className="num" value={v['access.entry'] ?? ''} onChange={set('access.entry')} placeholder={t('settings.entry_off')} /></Field>
@@ -89,12 +104,14 @@ function General() {
           <p className="mt-1.5 text-[12px] text-mute">{t('settings.ca_hint')}</p>
         </Field>
       </Box>
+      <div id="set-terminal" className="scroll-mt-4" />
       <Box title={t('shell.terminal')}>
         <Field label={t('welcome.term_user')} hint={t('welcome.term_user_hint')}>
           <Select value={v['terminal.default_user'] ?? ''} onChange={set('terminal.default_user')}><option value="">{t('common.none')}</option>{users.map((u) => <option key={u}>{u}</option>)}</Select>
         </Field>
         <div className="px-4 py-3"><Switch checked={v['terminal.record_all'] === '1'} onChange={(x) => setV({ ...v, 'terminal.record_all': x ? '1' : '0' })} label={t('settings.record_all')} /></div>
       </Box>
+      <div id="set-approval" className="scroll-mt-4" />
       <Box title={t('settings.approval')}>
         <p className="px-4 pt-3 text-[12.5px] text-mute">{t('settings.approval_hint')}</p>
         <Field label={t('settings.approval_who')}>
@@ -103,22 +120,34 @@ function General() {
         <Field label={t('settings.approval_risks')}>
           <div className="flex flex-wrap gap-4">{['destructive', 'high', 'medium'].map((r) => <Switch key={r} checked={has('approval.risks', r)} onChange={(x) => toggle('approval.risks', r, x)} label={t('risk.' + r)} />)}</div>
         </Field>
-        <Field label={t('settings.approval_kinds')} hint={t('settings.approval_kinds_hint')}><Input className="num" value={v['approval.kinds'] ?? ''} onChange={set('approval.kinds')} placeholder="firewall.*, ssh.set, site.delete" /></Field>
+        <Field label={t('settings.approval_kinds')}>
+          <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-3">{APPROVAL_GROUPS.map(([g, pats]) => (
+            <Switch key={g} checked={pats.every((x) => has('approval.kinds', x))} label={t('apprgrp.' + g)}
+              onChange={(on) => setV({ ...v, 'approval.kinds': (on ? [...list('approval.kinds').filter((y) => !pats.includes(y)), ...pats] : list('approval.kinds').filter((y) => !pats.includes(y))).join(',') })} />
+          ))}</div>
+          <details className="mt-2 text-[12px] text-mute"><summary className="cursor-pointer">{t('settings.approval_kinds_more')}</summary>
+            <Input className="num mt-1" value={v['approval.kinds'] ?? ''} onChange={set('approval.kinds')} placeholder="firewall.*, ssh.set, site.delete" />
+            <p className="mt-1">{t('settings.approval_kinds_hint')}</p></details>
+        </Field>
         <Field label={t('settings.approval_hours')} hint="1–168" className="pb-3"><Input type="number" min={1} max={168} className="w-24" value={v['approval.hours'] || '24'} onChange={set('approval.hours')} /></Field>
       </Box>
+      <div id="set-import" className="scroll-mt-4" />
       <Box title={t('import.title')}>
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-[12.5px] text-mute">{t('welcome.import_from')}
           {(['1panel', 'npm', 'caddyfile'] as const).map((x) => <Button key={x} size="sm" onClick={() => setImporting(x)}>{x === '1panel' ? '1Panel' : x === 'npm' ? 'Nginx Proxy Manager' : 'Caddyfile'}</Button>)}
         </div>
       </Box>
       {importing && <ImportDialog initial={importing} onClose={() => setImporting(null)} />}
+      <div id="set-wall" className="scroll-mt-4" />
       <WallSites value={v['simple.sites'] ?? ''} onChange={(x) => setV({ ...v, 'simple.sites': x })} />
+      <div id="set-housekeeping" className="scroll-mt-4" />
       <Box title={t('settings.housekeeping')}>
         <Field label={t('settings.heavy_parallel')} hint="1–4"><Input type="number" min={1} max={4} className="w-24" value={v['tasks.heavy_parallel'] || '1'} onChange={set('tasks.heavy_parallel')} /></Field>
         <Field label={t('settings.keep_min')} hint="1–90"><Input type="number" className="w-24" value={v['metrics.keep_min_days'] || '7'} onChange={set('metrics.keep_min_days')} /></Field>
         <Field label={t('settings.keep_hour')} hint="7–1095"><Input type="number" className="w-24" value={v['metrics.keep_hour_days'] || '365'} onChange={set('metrics.keep_hour_days')} /></Field>
         <Field label={t('settings.trash_days')} hint="1–365" className="pb-3"><Input type="number" className="w-24" value={v['files.trash_days'] || '30'} onChange={set('files.trash_days')} /></Field>
       </Box>
+      <div id="set-snapshot" className="scroll-mt-4" />
       <PanelSnapshot />
       <div className="sticky bottom-12 flex items-center gap-2 rounded-[var(--radius-box)] border border-line bg-canvas px-4 py-2.5 shadow-sm">
         <span className="text-[12.5px] text-mute">{Object.keys(changed).length ? t('settings.changed', { n: Object.keys(changed).length }) : t('settings.no_change')}</span>
@@ -127,8 +156,11 @@ function General() {
       </div>
       {askNoEntry && <NoEntryConfirm public={s.data.public} onCancel={() => setAskNoEntry(false)} onConfirm={() => { setAskNoEntry(false); save() }} />}
     </div>
+    </div>
   )
 }
+
+const SET_SECS = ['general', 'address', 'access', 'terminal', 'approval', 'import', 'wall', 'housekeeping', 'snapshot']
 
 // Which sites the app wall (简要模式) shows; none ticked means every enabled site.
 function WallSites({ value, onChange }: { value: string; onChange: (v: string) => void }) {

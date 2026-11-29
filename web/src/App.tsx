@@ -60,6 +60,26 @@ const ExtensionView = lazy(() => import('./pages/extensions/ExtensionsPage').the
 const Wall = lazy(() => import('./pages/wall/WallPage'))
 const Screen = lazy(() => import('./pages/screen/ScreenPage'))
 
+// the pages people open most: fetch their code while the browser is idle, so the first
+// click on them is instant
+const warm = ['./pages/sites/SitesPage', './pages/containers/ContainersPage', './pages/store/NativeStore', './pages/files/FilesPage', './pages/db/DatabasesPage',
+  './pages/vms/VmsPage', './pages/security/SecurityPage', './pages/monitor/MonitorPage', './pages/system/SystemPage', './pages/domains/DomainsPage', './pages/backup/BackupPage']
+const loaders: Record<string, () => Promise<unknown>> = {
+  './pages/sites/SitesPage': () => import('./pages/sites/SitesPage'), './pages/containers/ContainersPage': () => import('./pages/containers/ContainersPage'),
+  './pages/store/NativeStore': () => import('./pages/store/NativeStore'), './pages/files/FilesPage': () => import('./pages/files/FilesPage'),
+  './pages/db/DatabasesPage': () => import('./pages/db/DatabasesPage'), './pages/vms/VmsPage': () => import('./pages/vms/VmsPage'),
+  './pages/security/SecurityPage': () => import('./pages/security/SecurityPage'), './pages/monitor/MonitorPage': () => import('./pages/monitor/MonitorPage'),
+  './pages/system/SystemPage': () => import('./pages/system/SystemPage'), './pages/domains/DomainsPage': () => import('./pages/domains/DomainsPage'),
+  './pages/backup/BackupPage': () => import('./pages/backup/BackupPage'),
+}
+if (typeof window !== 'undefined') {
+  window.setTimeout(() => {
+    let i = 0
+    const next = () => { if (i < warm.length) void loaders[warm[i++]]().catch(() => {}).finally(() => window.setTimeout(next, 150)) }
+    next()
+  }, 4000)
+}
+
 export default function App() {
   const t = useT()
   return (

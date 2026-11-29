@@ -16,6 +16,9 @@ import { useEvents } from '@/lib/useEvents'
 export interface PanelService { key: string; group: 'core' | 'extension'; unit?: string; project?: string; page?: string; state: string; mem_bytes: number }
 
 export const PANEL_PROJECTS = new Set(['berth-edge', 'berth-registry', 'berth-proxy', 'berth-tunnel', 'berth-guacd'])
+// isPanelProject: Berth's own compose projects — its services, PHP runtimes (berth-php84)
+// and dev workspaces — which are managed from their own pages, never "adopted"
+export const isPanelProject = (name?: string) => !!name && (PANEL_PROJECTS.has(name) || name.startsWith('berth-php') || name.startsWith('berth-dev-'))
 
 export function PanelServices() {
   const t = useT()

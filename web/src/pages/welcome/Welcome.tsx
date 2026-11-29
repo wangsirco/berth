@@ -9,7 +9,7 @@ import { cx } from '@/components/ui/cx'
 import { ApiError, get, patch, post, put } from '@/lib/api'
 import { useApi } from '@/lib/hooks'
 import { useAuth } from '@/lib/auth'
-import { useLocale, useT } from '@/lib/i18n'
+import { useLocale, usePick, useT } from '@/lib/i18n'
 import { useTheme, type Theme } from '@/lib/theme'
 import { LocalNameGuide } from '@/components/access/LocalNameGuide'
 import { ChangeProvider } from '@/components/change/ChangeDialog'
@@ -46,6 +46,7 @@ interface Job { key: string; kind: string; params: Record<string, unknown>; stat
 
 export default function Welcome() {
   const t = useT()
+  const pick = usePick()
   const nav = useNavigate()
   const { user, refresh } = useAuth()
   const [locale] = useLocale()
@@ -126,13 +127,13 @@ export default function Welcome() {
       const j = list[i]
       setJobs((cur) => cur.map((x, k) => (k === i ? { ...x, state: 'run' } : x)))
       try {
-        let c = await post<{ id: string; status: string; error?: { message?: string } }>(`/api/v1/hosts/local/changes/${j.kind}`, j.params)
+        let c = await post<{ id: string; status: string; error_text?: Record<string, string> }>(`/api/v1/hosts/local/changes/${j.kind}`, j.params)
         for (let n = 0; n < 900 && ['running', 'queued', 'planned'].includes(c.status); n++) {
           await new Promise((r) => setTimeout(r, 1500))
           c = await get(`/api/v1/changes/${c.id}`)
         }
         const ok = c.status === 'done' || c.status === 'pending'
-        setJobs((cur) => cur.map((x, k) => (k === i ? { ...x, state: ok ? 'done' : 'failed', error: ok ? undefined : c.error?.message ?? c.status } : x)))
+        setJobs((cur) => cur.map((x, k) => (k === i ? { ...x, state: ok ? 'done' : 'failed', error: ok ? undefined : pick(c.error_text) || c.status } : x)))
       } catch (e) {
         setJobs((cur) => cur.map((x, k) => (k === i ? { ...x, state: 'failed', error: (e as ApiError).message } : x)))
       }

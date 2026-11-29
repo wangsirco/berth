@@ -30,8 +30,8 @@ export function DriftNotice({ host, kind, object }: { host: string; kind?: strin
             <span className="num min-w-0 flex-1 truncate" title={x.path}>{x.path}</span>
             <span className="text-mute">{t('drift.state_' + x.state)} · {datetime(x.since)}</span>
             {manage && <>
-              <Button size="sm" onClick={() => run('drift.accept', { path: x.path }, { host })}>{t('drift.accept')}</Button>
-              <Button size="sm" onClick={() => run('drift.restore', { path: x.path }, { host })}>{t('drift.restore')}</Button>
+              <Button size="sm" onClick={() => run('drift.accept', { path: x.path }, { host })}>{t(x.state === 'missing' ? 'drift.forget' : 'drift.accept')}</Button>
+              <Button size="sm" onClick={() => run('drift.restore', { path: x.path }, { host })}>{t(x.state === 'missing' ? 'drift.put_back' : 'drift.restore')}</Button>
             </>}
           </div>
         ))}

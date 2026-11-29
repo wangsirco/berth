@@ -47,6 +47,11 @@ func Register(s *agent.Server, dc *docker.Client) {
 			if err != nil || pid == 0 {
 				continue
 			}
+			if docker.SharesHostNet(pid) {
+				// network_mode: host — its traffic is the whole machine's, not its own
+				out = append(out, Counters{Name: c.Name, ID: c.ID, HostNet: true})
+				continue
+			}
 			rx, tx, err := netDev(pid)
 			if err != nil {
 				continue

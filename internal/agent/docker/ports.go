@@ -18,6 +18,46 @@ type Listen struct {
 	Port     int    `json:"port"`
 	Proto    string `json:"proto"`
 	Loopback bool   `json:"loopback"` // only on 127.0.0.1/::1: other containers cannot reach it
+	inode    string
+}
+
+// SharesHostNet: the process sits in the host's network namespace (network_mode: host),
+// so /proc/<pid>/net/* lists the whole machine's sockets, not only its own.
+func SharesHostNet(pid int) bool {
+	mine, err1 := os.Readlink(fmt.Sprintf("%s/%d/ns/net", ProcRoot, pid))
+	host, err2 := os.Readlink(ProcRoot + "/1/ns/net")
+	return err1 == nil && err2 == nil && mine == host
+}
+
+// ownedInodes: the socket inodes held open by pid and all its descendants.
+func ownedInodes(pid int) map[string]bool {
+	out := map[string]bool{}
+	seen := map[int]bool{}
+	var walk func(p int)
+	walk = func(p int) {
+		if seen[p] || len(seen) > 4096 {
+			return
+		}
+		seen[p] = true
+		fds, _ := os.ReadDir(fmt.Sprintf("%s/%d/fd", ProcRoot, p))
+		for _, fd := range fds {
+			l, err := os.Readlink(fmt.Sprintf("%s/%d/fd/%s", ProcRoot, p, fd.Name()))
+			if err == nil && strings.HasPrefix(l, "socket:[") {
+				out[strings.TrimSuffix(strings.TrimPrefix(l, "socket:["), "]")] = true
+			}
+		}
+		tasks, _ := os.ReadDir(fmt.Sprintf("%s/%d/task", ProcRoot, p))
+		for _, t := range tasks {
+			b, _ := os.ReadFile(fmt.Sprintf("%s/%d/task/%s/children", ProcRoot, p, t.Name()))
+			for _, c := range strings.Fields(string(b)) {
+				if n, err := strconv.Atoi(c); err == nil {
+					walk(n)
+				}
+			}
+		}
+	}
+	walk(pid)
+	return out
 }
 
 // parseProcNet reads LISTEN sockets (state 0A) from /proc/<pid>/net/tcp{,6}.
@@ -39,7 +79,11 @@ func parseProcNet(r io.Reader, proto string) []Listen {
 			continue
 		}
 		loop := isLoopbackHex(addr)
-		out = append(out, Listen{Port: int(port), Proto: proto, Loopback: loop})
+		l := Listen{Port: int(port), Proto: proto, Loopback: loop}
+		if len(f) > 9 {
+			l.inode = f[9]
+		}
+		out = append(out, l)
 	}
 	return out
 }
@@ -54,6 +98,10 @@ func (c *Client) Listening(ctx context.Context, id string) ([]Listen, error) {
 	if d.Pid == 0 {
 		return []Listen{}, nil
 	}
+	var owned map[string]bool
+	if SharesHostNet(d.Pid) {
+		owned = ownedInodes(d.Pid)
+	}
 	byPort := map[string]Listen{}
 	for _, f := range []string{"tcp", "tcp6"} {
 		fh, err := os.Open(fmt.Sprintf("%s/%d/net/%s", ProcRoot, d.Pid, f))
@@ -61,6 +109,9 @@ func (c *Client) Listening(ctx context.Context, id string) ([]Listen, error) {
 			continue
 		}
 		for _, l := range parseProcNet(fh, "tcp") {
+			if owned != nil && !owned[l.inode] {
+				continue // host network: another process's socket
+			}
 			key := strconv.Itoa(l.Port)
 			if prev, ok := byPort[key]; ok && !prev.Loopback {
 				continue // a wildcard listener wins over a loopback one

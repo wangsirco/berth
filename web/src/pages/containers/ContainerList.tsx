@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { can, useAuth } from '@/lib/auth'
 import { hostPath, useHost } from '@/components/shell/host'
 import { Box, Dot, Empty, Notice, Pill, Row } from '@/components/ui/Box'
 import { Button } from '@/components/ui/Button'
@@ -6,6 +8,8 @@ import { bytes, pct } from '@/lib/format'
 import { useApi, useInterval } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
 import type { Container, Stat } from '@/lib/types'
+import { isPanelProject } from './PanelServices'
+import { RuleDialog } from '../network/NetworkPage'
 import { ContainerMenu, Exposure, stateDot } from './common'
 
 interface Listen { port: number; proto: string; loopback: boolean }
@@ -25,12 +29,16 @@ export function portText(p: Container['ports'][number]) {
 
 export function ContainerList({ list, reload, onLogs }: { list: Container[]; reload: () => void; onLogs: (c: Container) => void }) {
   const t = useT()
+  const { user } = useAuth()
+  const manage = can(user, 'network.manage')
+  const fw = useApi<{ your_ip: string }>(manage ? '/api/v1/hosts/local/firewall' : null)
+  const [limit, setLimit] = useState<Container | null>(null)
   const nav = useNavigate()
   const { host } = useHost()
   const stats = useApi<{ items: Stat[] }>(`/api/v1/hosts/${host}/containers/stats`, [host])
   useInterval(() => void stats.reload(), 5000)
   const st = new Map(stats.data?.items.map((s) => [s.id, s]))
-  const projects = [...new Set(list.filter((c) => c.project && !c.adopted).map((c) => c.project!))]
+  const projects = [...new Set(list.filter((c) => c.project && !c.adopted && !isPanelProject(c.project)).map((c) => c.project!))]
   return (
     <div className="space-y-3">
       {projects.length > 0 && (
@@ -40,7 +48,7 @@ export function ContainerList({ list, reload, onLogs }: { list: Container[]; rel
         </Notice>
       )}
       <Box>
-        {list.length === 0 && <Empty title={t('containers.none')}>{t('containers.none_hint')}</Empty>}
+        {list.length === 0 && <Empty action={<Button variant="primary" onClick={() => nav(hostPath(host, 'store'))}>{t('containers.to_store')}</Button>} title={t('containers.none')}>{t('containers.none_hint')}</Empty>}
         {list.length > 0 && (
           <div className="hidden border-b border-line bg-soft px-3.5 py-1.5 text-[12px] text-mute md:flex md:gap-3">
             <span className="w-2.5" /><span className="flex-1">{t('containers.col_name')}</span><span className="w-56">{t('containers.col_ports')}</span>
@@ -57,6 +65,7 @@ export function ContainerList({ list, reload, onLogs }: { list: Container[]; rel
                 <div className="truncate text-[13.5px] font-semibold" data-state={c.state}>{c.name}</div>
                 <div className="num truncate text-[12px] text-mute">{c.image} · {c.status}</div>
                 <Exposure c={c} />
+                {c.exposure === 'open' && manage && fw.data && <button type="button" className="ml-1 text-[12px] text-acc hover:underline" onClick={(e) => { e.stopPropagation(); setLimit(c) }}>{t('containers.lan_only')}</button>}
               </div>
               <div className="hidden w-56 flex-wrap gap-1 md:flex">
                 {c.ports.filter((p) => p.public).map((p) => <Pill key={portText(p)} className="num" tone={!p.ip || p.ip === '0.0.0.0' || p.ip === '::' ? 'warn' : undefined}>{portText(p)}</Pill>)}
@@ -74,6 +83,8 @@ export function ContainerList({ list, reload, onLogs }: { list: Container[]; rel
           )
         })}
       </Box>
+      {limit && fw.data && <RuleDialog yourIP={fw.data.your_ip} onClose={() => setLimit(null)} prefill={{ action: 'deny', proto: 'tcp', ports: limit.ports.filter((p: Container['ports'][number]) => p.public).map((p: Container['ports'][number]) => p.public).join(','),
+        source: 'cidr', value: fw.data.your_ip.split('.').slice(0, 3).join('.') + '.0/24', except: true, comment: t('containers.lan_only_note', { name: limit.name }), enabled: true }} />}
     </div>
   )
 }

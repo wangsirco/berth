@@ -56,7 +56,7 @@ export interface Site {
   }
 }
 
-export interface Candidate { container: string; project?: string; image: string; ports: number[]; loopback?: number[]; on_edge: boolean; used_by?: string[] }
+export interface Candidate { container: string; project?: string; image: string; ports: number[]; loopback?: number[]; on_edge: boolean; used_by?: string[]; role?: "web" | "database" | "cache" | "infra" | "panel"; recommended?: number }
 
 export interface DiagFix { kind: string; params: unknown; label: string }
 export interface DiagLayer { layer: string; status: 'ok' | 'warn' | 'fail' | 'skip'; code: string; message: string; detail?: string[]; fix?: DiagFix }
@@ -67,8 +67,8 @@ export interface CertRow { id: number; name: string; source: string; info: { dom
 export const targetText = (s: Site) => {
   const t = s.target
   switch (t.type) {
-    case 'container': return `${t.container}:${t.port}`
-    case 'project': return `project ${t.project}`
+    case 'container': return t.container ? `${t.container}${t.port ? ':' + t.port : ''}` : ''
+    case 'project': return t.project ? `project ${t.project}` : ''
     case 'php': return `PHP ${t.php?.length === 2 ? t.php[0] + '.' + t.php[1] : t.php}${t.native ? ' · native' : ''}${t.root_sub ? ' · /' + t.root_sub : ''}`
     case 'address': return (t.upstreams ?? []).join(', ')
     case 'static': return 'static'

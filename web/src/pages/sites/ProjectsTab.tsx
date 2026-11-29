@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Globe, MoreHorizontal, Plus } from 'lucide-react'
 import { useChange } from '@/components/change/ChangeDialog'
-import { useHost } from '@/components/shell/host'
+import { hostPath, useHost } from '@/components/shell/host'
+import { Link } from 'react-router-dom'
 import { Box, Dot, Empty, Notice, Pill, Row } from '@/components/ui/Box'
 import { Button } from '@/components/ui/Button'
 import { Dialog, Drawer } from '@/components/ui/Dialog'
@@ -25,7 +26,7 @@ export type Lang = '' | 'node' | 'python' | 'go' | 'java' | 'other'
 type Mode = 'managed' | 'run'
 
 // One row of the merged list: a native project (built into releases) or a simple one (run in place).
-interface Item { name: string; lang: Exclude<Lang, ''>; label: string; mode: Mode; state: 'ok' | 'bad' | 'off' | 'busy'; port?: number; sites: number; mem?: number; sub: string; native?: NativeItem; simple?: Project }
+interface Item { name: string; lang: Exclude<Lang, ''>; label: string; mode: Mode; state: 'ok' | 'bad' | 'off' | 'busy'; port?: number; sites: number; siteIds?: number[]; mem?: number; sub: string; native?: NativeItem; simple?: Project }
 
 const langOfSimple = (k: Kind): Exclude<Lang, ''> => (k === 'custom' ? 'other' : k)
 
@@ -42,17 +43,19 @@ export function ProjectsTab({ lang = '' }: { lang?: Lang }) {
   const [edit, setEdit] = useState<Project | 'new' | null>(null)
   const [logs, setLogs] = useState<Project | null>(null)
   const [site, setSite] = useState<Project | null>(null)
+  const siteList = useApi<{ items: { id: number; domains: string[] }[] }>(`/api/v1/hosts/${host}/sites`, [host])
   const [adding, setAdding] = useState(false)
   const [wizard, setWizard] = useState<NKind | 'any' | null>(null)
   const [newKind, setNewKind] = useState<Kind>('node')
   const [open, setOpen] = useState<string | null>(null)
+  const domainOf = new Map((siteList.data?.items ?? []).map((x) => [x.id, x.domains[0]]))
   if (!d.data || !nat.data) return d.error ? <Notice tone="bad">{d.error.message}</Notice> : <div className="p-6 text-[13px] text-mute">{t('common.loading')}</div>
   const svc = (p: Project, action: string) => run('system.service', { name: p.unit, action }, { host })
   const items: Item[] = [
     ...nat.data.items.map((p): Item => ({ name: p.name, lang: (p.kind || 'node') as NKind, label: `${langOf(p.kind)} ${p.version}`, mode: 'managed', state: !p.current ? 'off' : p.active ? 'ok' : 'bad', port: p.port,
-      sites: (p.sites ?? []).length, sub: p.source.type === 'git' ? p.source.url + ' · ' + (p.source.branch || 'main') : p.source.path ?? '', native: p })),
+      sites: (p.sites ?? []).length, siteIds: p.sites ?? [], sub: p.source.type === 'git' ? p.source.url + ' · ' + (p.source.branch || 'main') : p.source.path ?? '', native: p })),
     ...d.data.items.map((p): Item => ({ name: p.name, lang: langOfSimple(p.kind), label: t('proj.k_' + p.kind) + (p.version ? ' ' + p.version : ''), mode: 'run',
-      state: p.active === 'active' ? 'ok' : p.active === 'failed' ? 'bad' : p.active === 'activating' ? 'busy' : 'off', port: p.port, sites: p.sites.length, mem: p.mem_bytes, sub: `${p.dir} $ ${p.command}`, simple: p })),
+      state: p.active === 'active' ? 'ok' : p.active === 'failed' ? 'bad' : p.active === 'activating' ? 'busy' : 'off', port: p.port, sites: p.sites.length, siteIds: p.sites, mem: p.mem_bytes, sub: `${p.dir} $ ${p.command}`, simple: p })),
   ].filter((x) => !lang || x.lang === lang).sort((a, b) => a.name.localeCompare(b.name))
   const startNew = (k: Exclude<Lang, ''>, mode: Mode) => {
     setAdding(false)
@@ -62,7 +65,7 @@ export function ProjectsTab({ lang = '' }: { lang?: Lang }) {
   return (
     <>
       <Box title={lang ? t('projects.tab_' + lang) : t('projects.all')} count={items.length} right={manage && <Button size="sm" variant="primary" onClick={() => setAdding(true)}><Plus className="size-3.5" />{t('proj.add')}</Button>}>
-        {items.length === 0 && <Empty title={t('projects.empty')}>{t('projects.empty_hint')}</Empty>}
+        {items.length === 0 && <Empty action={manage ? <Button variant="primary" onClick={() => setAdding(true)}><Plus className="size-3.5" />{t('proj.add')}</Button> : undefined} title={t('projects.empty')}>{t('projects.empty_hint')}</Empty>}
         {items.map((x) => {
           const p = x.simple
           return (
@@ -76,7 +79,7 @@ export function ProjectsTab({ lang = '' }: { lang?: Lang }) {
                 <div className="num truncate text-[12px] text-mute">{x.sub}</div>
               </div>
               <span className="text-[12px] text-mute max-sm:hidden">{x.native ? (x.native.current ? t('native.deployed_ago', { ago: ago(x.native.deployed ?? 0, t) }) : t('native.not_deployed')) : x.mem ? bytes(x.mem) : ''}</span>
-              {x.sites > 0 ? <Pill><Globe className="mr-1 size-3" />{x.sites}</Pill> : <span className="text-[12px] text-mute max-sm:hidden">{t('home.no_site')}</span>}
+              {x.sites > 0 ? <span className="flex min-w-0 max-w-64 flex-wrap justify-end gap-1">{(x.siteIds ?? []).map((id) => <Link key={id} onClick={(e) => e.stopPropagation()} to={hostPath(host, 'sites/s/' + id)} className="inline-flex items-center gap-1 rounded border border-line px-1.5 text-[12px] hover:border-acc hover:text-acc"><Globe className="size-3" />{domainOf.get(id) ?? '#' + id}</Link>)}</span> : <span className="text-[12px] text-mute max-sm:hidden">{t('home.no_site')}</span>}
               {manage && p && p.port && p.sites.length === 0 ? <Button size="sm" onClick={(e) => { e.stopPropagation(); setSite(p) }}>{t('proj.make_site')}</Button> : null}
               {manage && p && <span onClick={(e) => e.stopPropagation()}><Menu items={[
                 { label: t('system.svc_restart'), onClick: () => svc(p, 'restart') },

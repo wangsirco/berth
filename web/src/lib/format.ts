@@ -6,7 +6,7 @@ export function bytes(n: number | undefined | null): string {
   let i = 0
   let v = n
   while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++ }
-  return i === 0 ? `${v} B` : `${v >= 100 ? Math.round(v) : Number(v.toFixed(1))} ${u[i]}`
+  return i === 0 ? `${Math.round(v)} B` : `${v >= 100 ? Math.round(v) : Number(v.toFixed(1))} ${u[i]}`
 }
 
 export const rate = (bps: number | undefined) => (bps === undefined ? '—' : bytes(bps) + '/s')

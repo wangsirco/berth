@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -194,6 +195,14 @@ func (a *App) Start(ctx context.Context) {
 	go a.securityLoop(ctx)
 	go a.secFeedsLoop(ctx)
 	go a.catalogLoop(ctx)
+	go func() { // a proxy left running with no nodes stops (it serves nothing)
+		time.Sleep(time.Minute)
+		if a.proxyInstalled() && !slices.ContainsFunc(a.proxyNodes(), func(n *ProxyNode) bool { return n.Enabled }) {
+			c, cancel := context.WithTimeout(ctx, 40*time.Second)
+			a.call(c, "local", "POST", "/v1/proxy/stop", nil, nil)
+			cancel()
+		}
+	}()
 	go a.imageUpdatesLoop(ctx)
 	go a.trafficLoop(ctx)
 	go a.flowsLoop(ctx)

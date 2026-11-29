@@ -2,7 +2,7 @@ import { ChevronRight, Download } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { RiskBadge } from '@/components/change/RiskBadge'
-import { ActorBadge, undoable } from '@/components/Timeline'
+import { ActorBadge, actorName, undoable } from '@/components/Timeline'
 import { Box, Dot, Empty, Notice, Pill, Row } from '@/components/ui/Box'
 import { Button } from '@/components/ui/Button'
 import { Drawer } from '@/components/ui/Dialog'
@@ -83,7 +83,7 @@ export default function AuditPage() {
       <Dot state={state(c.status)} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[13.5px]">{pick(c.summary)}<ActorBadge c={c} /></div>
-        <div className="text-[12px] text-mute">{c.actor.name} · {t('via.' + c.actor.via)} · {datetime(c.ts)}{c.status !== 'done' && ' · ' + t('status_change.' + c.status)}</div>
+        <div className="text-[12px] text-mute">{actorName(c, t)} · {t('via.' + c.actor.via)} · {datetime(c.ts)}{c.status !== 'done' && ' · ' + t('status_change.' + c.status)}</div>
       </div>
       <span className="hidden sm:inline"><RiskBadge risk={c.plan.risk} /></span>
       {undoable(c) && <Button size="sm" onClick={(e) => { e.stopPropagation(); void act(() => post(`/api/v1/changes/${c.id}/revert`)) }}>{t('timeline.undo')}</Button>}
