@@ -2,6 +2,34 @@
 
 简体中文在前，English below each version.
 
+## 2.4.0 · 2026-12-01
+
+这一版有两件大事：安全引擎变得更包容，只封真正动手的人，不再误伤搜索引擎、AI 爬虫和普通的自动请求；新服务器从安装到第一次进面板顺利了很多，不会一装好就报错，引导也不会中途断掉。
+
+### 安全：只封真正动手的人
+- 只有间接迹象的来源，永远不会被自动封禁。间接迹象包括：在信誉库上、来自云机房、地区或客户端少见、被规则拦过。必须有实际的恶意行为才会封：多次触发 WAF、反复登录失败、扫端口、大量试探敏感路径。
+- 只来过一两个请求的地址不处理。像全网普查这类扫描器只是路过，不再触发封禁和通知。
+- 搜索引擎、AI 爬虫、社交预览和监控探针是正常访客，不会因为来自云机房或被规则拦过而扣分；只有它们真做坏事时才会被处理。
+- 封禁分数线：标准档 85、严格档 70，在「安全 → 设置」里可以自己调；宽松档不自动封禁。
+- 升级后会按新规则重新判断之前的自动封禁，不该封的自动解封。
+
+### 新服务器装得更顺
+- 网站入口改用 Berth 发布的现成镜像，下载后核对 SHA-256 再导入，一两分钟装好。不用再在本机编译十几分钟，小内存的机器也不会因为编译失败而装不上。
+- 网站入口的镜像不会再去 Docker Hub 上找同名镜像，杜绝下载到别人冒名镜像的可能。
+- 防火墙、镜像仓库这类第一次用到时才会启用的面板服务，在新服务器上显示「暂未启用」，安装中的显示「正在安装」，不再一装好就提示「面板服务没启动」。
+
+### 安装向导和引导不再断
+- 安装完设置了 .local 名字后，面板会自动换到这个名字打开，安全入口和登录都一起带过去，不会再被挡在外面。
+- 点了「带我过一遍」，换到新名字后引导会接着进行。
+
+---
+
+Two big changes: the security engine is far more tolerant — it bans people who actually attack, not search engines, AI crawlers or ordinary automated requests — and a new server goes from install to the first panel visit without errors or a broken tour.
+
+- **Only real attackers are banned**: circumstantial signs (a reputation list, a cloud network, an unusual country or client, rule refusals) never lead to a ban on their own; it takes repeated WAF blocks, failed sign-ins, a port scan or heavy probing. One or two requests are ignored. Search engines, AI crawlers, link previews and monitors lose no points for being in the cloud. Ban line 85 (standard) or 70 (strict), adjustable; earlier automatic bans are re-judged after the upgrade.
+- **Smoother new installs**: the website entry uses a ready-made image from Berth's releases (SHA-256 checked) instead of compiling Caddy on the server, and is never looked up on Docker Hub. Services that start on first use show "not needed yet" instead of an error.
+- **Installer and tour hold together**: moving to the panel's .local name carries the security entry and sign-in across, and the guided tour continues there.
+
 ## 2.3.1 · 2026-12-01
 
 这一版把「你自己的账号」收拢到一个地方。从成员列表点自己，或者从左下角进「我的账户」，看到的是同一页；用 Telegram 登录的开关也放到了这里，不用再去通知设置里找。

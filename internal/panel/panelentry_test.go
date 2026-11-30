@@ -60,6 +60,7 @@ func TestHopToMainName(t *testing.T) {
 		t.Fatalf("hop: %v", h)
 	}
 	fresh := &http.Client{Transport: c.srv.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var body string
 	get := func(host string) *http.Response {
 		req, _ := http.NewRequest("GET", c.srv.URL+u.Path, nil)
 		req.Host = host
@@ -67,6 +68,8 @@ func TestHopToMainName(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		b, _ := io.ReadAll(resp.Body)
+		body = string(b)
 		resp.Body.Close()
 		return resp
 	}
@@ -76,8 +79,9 @@ func TestHopToMainName(t *testing.T) {
 	_, h = c.do("GET", "/api/v1/access/hop?to=lan&path=/local/sites", nil)
 	u, _ = url.Parse(h["url"].(string))
 	r := get("nas.lan")
-	if r.StatusCode != 302 || r.Header.Get("Location") != "/local/sites" {
-		t.Fatalf("hop: %d %s", r.StatusCode, r.Header.Get("Location"))
+	// a page that moves on by itself (a 302 would lose the SameSite=Strict cookies just set)
+	if r.StatusCode != 200 || !strings.Contains(body, `content="0;url=/local/sites"`) {
+		t.Fatalf("hop: %d %s", r.StatusCode, body)
 	}
 	signed := false
 	for _, ck := range r.Cookies() {

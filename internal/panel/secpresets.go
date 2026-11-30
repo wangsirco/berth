@@ -85,11 +85,11 @@ var objectPresets = []string{"public_site", "personal_site", "private_app", "int
 func machinePreset(id string) (map[string]string, bool) {
 	switch id {
 	case "relaxed":
-		return map[string]string{"security.autoban": "0", "security.stranger_all": "0", "security.attack_preset": "notify"}, true
+		return map[string]string{"security.autoban": "0", "security.stranger_all": "0", "security.attack_preset": "notify", "security.ban_score": "85"}, true
 	case "standard":
-		return map[string]string{"security.autoban": "1", "security.stranger_all": "0", "security.attack_preset": "tighten"}, true
+		return map[string]string{"security.autoban": "1", "security.stranger_all": "0", "security.attack_preset": "tighten", "security.ban_score": "85"}, true
 	case "strict":
-		return map[string]string{"security.autoban": "1", "security.stranger_all": "1", "security.attack_preset": "tighten"}, true
+		return map[string]string{"security.autoban": "1", "security.stranger_all": "1", "security.attack_preset": "tighten", "security.ban_score": "70"}, true
 	}
 	return nil, false
 }
@@ -355,6 +355,9 @@ func init() {
 			}
 			if out["security.sources"] == "" {
 				out["security.sources"] = "1"
+			}
+			if out["security.ban_score"] == "" {
+				out["security.ban_score"] = "85"
 			}
 			out["security.home_country"] = a.homeCountry()
 			writeJSON(w, 200, out)

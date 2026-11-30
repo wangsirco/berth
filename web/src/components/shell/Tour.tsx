@@ -22,7 +22,17 @@ const STOPS: Stop[] = [
 export function Tour() {
   const t = useT()
   const nav = useNavigate()
-  const [i, setI] = useState(() => (localStorage.getItem('berth.tour') === '1' ? 0 : -1))
+  // the tour can arrive in the address (?tour=1): the move to the panel's main name changes the
+  // origin, and with it the browser storage the tour flag lives in
+  const [i, setI] = useState(() => {
+    const q = new URLSearchParams(location.search)
+    if (q.get('tour') === '1') {
+      localStorage.setItem('berth.tour', '1')
+      q.delete('tour')
+      history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''))
+    }
+    return localStorage.getItem('berth.tour') === '1' ? 0 : -1
+  })
   const [box, setBox] = useState<DOMRect | null>(null)
   const [busy, setBusy] = useState(false) // the person is doing the step (its dialog is open)
   const stop = i >= 0 ? STOPS[i] : null

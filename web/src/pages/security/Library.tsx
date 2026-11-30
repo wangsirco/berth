@@ -183,6 +183,7 @@ function Settings() {
         </Field>
         <Field label={t('secu.home_country')} hint={t('secu.home_country_hint')}><Input value={cur['security.home_country'] ?? ''} maxLength={2} onChange={(e) => set('security.home_country', e.target.value.toUpperCase())} /></Field>
         <Field label={t('secu.learn_days')}><Input type="number" min={1} max={7} value={cur['security.learn_days'] ?? '7'} onChange={(e) => set('security.learn_days', e.target.value)} /></Field>
+        <Field label={t('secu.ban_line')} hint={t('secu.ban_line_hint')}><Input type="number" min={50} max={100} value={cur['security.ban_score'] || '85'} onChange={(e) => set('security.ban_score', e.target.value)} /></Field>
         <Field label={t('secu.attack_factor')} hint={t('secu.attack_factor_hint')}><Input type="number" min={2} max={20} value={cur['security.attack_factor'] ?? '5'} onChange={(e) => set('security.attack_factor', e.target.value)} /></Field>
         <Switch checked={cur['security.autoban'] !== '0'} onChange={(x) => set('security.autoban', x ? '1' : '0')} label={t('secu.autoban')} />
         <Switch checked={cur['security.sources'] !== '0'} onChange={(x) => set('security.sources', x ? '1' : '0')} label={t('secu.judge_sources')} />

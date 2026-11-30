@@ -328,7 +328,7 @@ export default function Welcome() {
               ))}
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button variant="primary" onClick={() => { localStorage.setItem('berth.tour', '1'); void finish() }} data-testid="tour-start">{t('inst.tour_go')}</Button>
+              <Button variant="primary" onClick={() => { localStorage.setItem('berth.tour', '1'); void finish('/local/overview?tour=1') }} data-testid="tour-start">{t('inst.tour_go')}</Button>
               <Button onClick={() => void finish()}>{t('inst.tour_skip')}</Button>
             </div>
             <div className="rounded-[var(--radius-box)] border border-line bg-soft p-5 text-center">

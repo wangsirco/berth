@@ -117,7 +117,7 @@ func (a *App) panelServicesState(ctx context.Context, host string) []panelServic
 			if s.Group == "extension" {
 				continue
 			}
-			s.State = "missing"
+			s.State = a.notThereYet(host, s.Key)
 		}
 		out = append(out, s)
 	}
@@ -128,4 +128,31 @@ func isPanelProject(name string) bool { return panelServiceOf("", name) != nil }
 
 func isPanelUnit(name string) bool {
 	return panelServiceOf(name, "") != nil || strings.HasPrefix(name, "berth-plugin-")
+}
+
+// notThereYet: why a core panel service is not on the machine. Some are only made when first
+// needed — the firewall service with the first firewall rule, the image registry with the
+// first deployment, the website entry with the first site — so on a new server they are
+// "standby", not broken. The website entry being installed right now says so.
+func (a *App) notThereYet(host, key string) string {
+	switch key {
+	case "edge":
+		var n int
+		a.db.QueryRow(`SELECT COUNT(*) FROM changes WHERE host=? AND kind IN ('edge.install','edge.upgrade') AND status IN ('running','queued','planned')`, host).Scan(&n)
+		if n > 0 {
+			return "installing"
+		}
+		if sites, _ := a.sites(host); len(sites) == 0 {
+			return "standby"
+		}
+	case "firewall":
+		var n int
+		a.db.QueryRow(`SELECT COUNT(*) FROM fw_rules WHERE host=?`, host).Scan(&n)
+		if n == 0 {
+			return "standby"
+		}
+	case "registry":
+		return "standby" // made with the first deployment that needs it
+	}
+	return "missing"
 }

@@ -1437,6 +1437,7 @@
  "plan.ban.add": "Ban {addr} on this host ({minutes} min; 0 = permanent). Blocks new connections",
  "plan.ban.add_self": "Warning: this bans YOUR current address! Ban {addr} on this host ({minutes} min)",
  "plan.ban.auto": "Brute force: {addr} failed {count} times ({kinds}); banned for {minutes} min",
+ "plan.ban.rejudge": "Security rules relaxed: {n} addresses banned automatically under the old rules were let go; any that still misbehave are banned again",
  "plan.ban.remove": "Unban {addr} and clear its failure count",
  "plan.ban.sync_cf_off": "Withdraw the Cloudflare block of {addr}",
  "plan.ban.sync_cf_on": "Block {addr} at Cloudflare's edge too (all domains of the account)",

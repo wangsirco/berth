@@ -10,6 +10,8 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
+	"html"
 	"net"
 	"net/http"
 	"strings"
@@ -147,7 +149,13 @@ func init() {
 			} else if dest == "/" {
 				dest = "/login"
 			}
-			http.Redirect(w, r, dest, http.StatusFound)
+			// not a 302: arriving from another name is a cross-site visit, and the browser would
+			// leave the cookies just set (SameSite=Strict) off the redirected request, so the
+			// security entry would refuse it. A page that moves on by itself is a same-site step.
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=%s"><title>Berth</title><a href="%s">Berth</a>`,
+				html.EscapeString(dest), html.EscapeString(dest))
 		})
 		mux.HandleFunc("POST /api/v1/access/renamed/seen", a.authed("", func(w http.ResponseWriter, r *http.Request) {
 			a.setSetting("access.renamed", "")

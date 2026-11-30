@@ -28,7 +28,9 @@ export function PanelServices() {
   const d = useApi<{ items: PanelService[] }>(`/api/v1/hosts/${host}/panel-services`, [host])
   useEvents(['change.done'], () => void d.reload())
   const items = d.data?.items ?? []
-  const bad = items.filter((s) => s.state !== 'active')
+  // standby (made when first needed) and installing are fine, not problems
+  const fine = (st: string) => st === 'active' || st === 'standby' || st === 'installing'
+  const bad = items.filter((s) => !fine(s.state))
   const name = (s: PanelService) => t('panelsvc.' + s.key)
   const restart = (s: PanelService) => s.unit
     ? run('system.service', { name: s.unit, action: 'restart' }, { host, onDone: () => void d.reload(), confirmName: name(s) })
@@ -44,15 +46,16 @@ export function PanelServices() {
         <p className="px-4 py-2.5 text-[12.5px] text-mute">{t('panelsvc.intro')}</p>
         {items.map((s) => (
           <div key={s.key} className="flex flex-wrap items-center gap-2.5 px-4 py-2.5" data-panel-service={s.key}>
-            <span className={'size-2 shrink-0 rounded-full ' + (s.state === 'active' ? 'bg-ok' : 'bg-bad')} />
+            <span className={'size-2 shrink-0 rounded-full ' + (s.state === 'active' ? 'bg-ok' : fine(s.state) ? 'bg-mute' : 'bg-bad')} />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5"><b>{name(s)}</b><Pill tone={s.group === 'core' ? 'acc' : undefined}>{t('panelsvc.g_' + s.group)}</Pill>
-                {s.state !== 'active' && <Pill tone="bad">{t('panelsvc.st_' + (s.state === 'missing' ? 'missing' : 'stopped'))}</Pill>}</div>
+                {s.state !== 'active' && (fine(s.state) ? <Pill>{t('panelsvc.st_' + s.state)}</Pill> : <Pill tone="bad">{t('panelsvc.st_' + (s.state === 'missing' ? 'missing' : 'stopped'))}</Pill>)}</div>
+              {s.state === 'standby' && <div className="text-[12px] text-mute">{t('panelsvc.standby_' + s.key)}</div>}
               <div className="text-[12px] text-mute">{t('panelsvc.' + s.key + '_d')}</div>
               <div className="num text-[11.5px] text-mute">{s.unit ?? t('panelsvc.containers_of', { project: s.project ?? '' })}</div>
             </div>
             {s.page && <Link to={hostPath(host, s.page)}><Button size="sm" variant="ghost"><ExternalLink className="size-3.5" />{t('panelsvc.open_page')}</Button></Link>}
-            {s.group === 'core'
+            {s.state === 'standby' || s.state === 'installing' ? null : s.group === 'core'
               ? <Button size="sm" onClick={() => restart(s)} title={t('panelsvc.restart_hint')}><RotateCw className="size-3.5" />{t('panelsvc.restart')}</Button>
               : s.state === 'active'
                 ? <Button size="sm" variant="danger" onClick={() => power(s, false)}><Square className="size-3.5" />{t('panelsvc.stop')}</Button>

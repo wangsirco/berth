@@ -100,38 +100,45 @@ func scoreSource(s secSource, objs map[string]objCtx) (int, []secReason) {
 			rs = append(rs, secReason{Code: code, N: n, Points: pts, Object: obj})
 		}
 	}
-	if len(s.Rep) > 0 {
-		add("rep", int64(len(s.Rep)), 60, "")
-	}
+	// search engines, AI crawlers, link previews and monitors are expected visitors: the
+	// circumstantial signs below say nothing about them; only what they actually do counts
+	known := goodBot(s.Kind)
+	// what the visitor actually did
 	if s.PortScan > 0 {
 		add("portscan", s.PortScan, 50, "")
 	}
-	if s.Kind == "scanner" {
-		add("scanner", 0, 40, "")
-	}
 	add("waf", s.WAF, int(min(s.WAF*15, 45)), "")
-	add("auth_fail", s.AuthFail, int(min(s.AuthFail*10, 40)), "")
-	add("scans", s.Scans, int(min(s.Scans*10, 30)), "")
-	add("denied", s.Denied, int(min(s.Denied*5, 20)), "")
+	add("auth_fail", s.AuthFail, int(min(s.AuthFail*8, 40)), "")
+	add("scans", s.Scans, int(min(s.Scans*6, 30)), "")
+	// circumstantial: never enough on their own for a ban (see secLevel)
+	if len(s.Rep) > 0 {
+		add("rep", int64(len(s.Rep)), 30, "")
+	}
+	if s.Kind == "scanner" {
+		add("scanner", 0, 20, "") // internet-wide surveys (Censys, Shodan…) as much as attack tools
+	}
+	if !known {
+		add("denied", s.Denied, int(min(s.Denied*3, 10)), "")
+	}
 	for _, o := range s.Objects {
 		c, ok := objs[o]
 		if !ok {
 			continue
 		}
-		if c.Sensitivity == "private" && len(c.Clients) > 0 && !acceptedClient(c.Clients, s) {
-			add("client", 0, 30, o)
+		if c.Sensitivity == "private" && len(c.Clients) > 0 && !acceptedClient(c.Clients, s) && !known {
+			add("client", 0, 20, o)
 		}
-		if b := c.Baseline; b != nil {
+		if b := c.Baseline; b != nil && !known {
 			if s.Country != "" && s.Country != "LAN" && !b.knownCountry(s.Country) {
-				add("new_country", 0, 10, o)
+				add("new_country", 0, 5, o)
 			}
 			if b.Ready && !b.knownClient(s) {
-				add("unusual", 0, 15, o)
+				add("unusual", 0, 10, o)
 			}
 		}
 	}
-	if s.Cloud {
-		add("cloud", 0, 10, "")
+	if s.Cloud && !known {
+		add("cloud", 0, 5, "")
 	}
 	// one line per reason code (several objects can say the same)
 	seen := map[string]bool{}
@@ -148,6 +155,18 @@ func scoreSource(s secSource, objs map[string]objCtx) (int, []secReason) {
 	return min(total, 100), out
 }
 
+// goodBot: kinds of programs a public site normally welcomes
+func goodBot(kind string) bool {
+	return kind == "search" || kind == "ai" || kind == "social" || kind == "monitor"
+}
+
+// hardEvidence: something only an attacker does — repeated WAF blocks, many failed
+// sign-ins, a port scan, or probing many sensitive paths. Without it nobody is banned
+// automatically, however high the circumstantial score.
+func hardEvidence(s secSource) bool {
+	return s.WAF >= 2 || s.AuthFail >= 5 || s.PortScan > 0 || s.Scans >= 5
+}
+
 func acceptedClient(clients []string, s secSource) bool {
 	if contains(clients, s.Client) && s.Client != "" {
 		return true
@@ -155,12 +174,15 @@ func acceptedClient(clients []string, s secSource) bool {
 	return s.Client == "" && s.Kind == "" && contains(clients, "browser")
 }
 
-// level for a score; banAt is the object's threshold (70 unless a rule says otherwise).
-func secLevel(score, banAt int) string {
+// secLevel: what a score means, with tolerance built in. Malicious needs the ban score and
+// hard evidence; suspicious needs 55 and either hard evidence or a few requests (one stray
+// request from a listed network is not worth anyone's attention).
+func secLevel(s secSource, score, banAt int) string {
+	hard := hardEvidence(s)
 	switch {
-	case score >= banAt:
+	case score >= banAt && hard:
 		return "malicious"
-	case score >= 40:
+	case score >= 55 && (hard || s.Req >= 3):
 		return "suspicious"
 	}
 	return ""
@@ -354,13 +376,13 @@ func (a *App) judgeSources(ctx context.Context, host string) {
 		ip := net.ParseIP(s.IP)
 		s.Rep = repOf(ip)
 		score, reasons := scoreSource(s, objs)
-		banAt := 70
+		banAt := a.settingInt("security.ban_score", 85)
 		for _, o := range s.Objects {
 			if e := mergeEffective(rules, exc, o, meta[o].Tags); e.BanScore > 0 && e.BanScore < banAt {
 				banAt = e.BanScore
 			}
 		}
-		level := secLevel(score, banAt)
+		level := secLevel(s, score, banAt)
 		if s.Trusted || a.protectedAddr(ip, admins) {
 			level = "" // still scored and shown, never acted on
 		}
@@ -795,4 +817,36 @@ func (a *App) collectPortScans(ctx context.Context, host string) {
 	if last > since {
 		a.setSetting(key, strconv.FormatInt(last, 10))
 	}
+}
+
+// rejudgeThreatBans: once, after the tolerant rules arrived — automatic bans made by the
+// earlier, stricter scoring are lifted and every profile is judged again; anyone the new
+// rules still find malicious is banned again on the next pass.
+func (a *App) rejudgeThreatBans(ctx context.Context) {
+	if a.setting("security.rejudged_v2") != "" {
+		return
+	}
+	now := time.Now().Unix()
+	hosts := map[string]int{}
+	rows, err := a.db.Query(`SELECT host, COUNT(*) FROM bans WHERE source='threat' AND `+activeBan+` GROUP BY host`, now)
+	if err == nil {
+		for rows.Next() {
+			var h string
+			var n int
+			rows.Scan(&h, &n)
+			hosts[h] = n
+		}
+		rows.Close()
+	}
+	for h, n := range hosts {
+		a.db.Exec(`UPDATE bans SET revoked_at=? WHERE host=? AND source='threat' AND `+activeBan, now, h, now)
+		a.db.Exec(`UPDATE sec_sources SET level='', scored_at=0 WHERE host=?`, h)
+		a.pipe.Record(change.Actor{Type: "system", ID: "threat", Name: "berth", Via: "system", IP: "127.0.0.1"}, h, "ban.remove",
+			map[string]any{"count": n}, change.Plan{Summary: "plan.ban.rejudge", SummaryP: map[string]any{"n": n}, Risk: change.RiskLow})
+		a.pushBans(ctx, h)
+	}
+	if a.setting("security.ban_score") == "" && a.setting("security.machine_preset") != "strict" {
+		a.setSetting("security.ban_score", "85")
+	}
+	a.setSetting("security.rejudged_v2", "1")
 }

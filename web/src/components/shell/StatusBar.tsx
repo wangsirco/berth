@@ -27,7 +27,7 @@ export function StatusBar({ onTasks, onPending }: { onTasks: () => void; onPendi
   const live = useHostLive(host, 1).last
   const psv = useApi<{ items: { key: string; group: string; state: string }[] }>(can(user, 'containers.view') ? `/api/v1/hosts/${host}/panel-services` : null, [host])
   useInterval(() => { if (document.visibilityState === 'visible') void psv.reload() }, 60000)
-  const psvBad = (psv.data?.items ?? []).filter((s) => s.group === 'core' && s.state !== 'active').length
+  const psvBad = (psv.data?.items ?? []).filter((s) => s.group === 'core' && !['active', 'standby', 'installing'].includes(s.state)).length
   const disk = live && rootDisk(live)
   // a small ring: how full, coloured by how worrying
   const ring = (frac: number, label: string, value: string, warn = 0.85, bad = 0.95) => {

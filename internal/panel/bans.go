@@ -233,6 +233,9 @@ func (a *App) securityLoop(ctx context.Context) {
 		}
 		tick++
 		c, cancel := context.WithTimeout(ctx, 12*time.Second)
+		if tick == 2 {
+			a.rejudgeThreatBans(c)
+		}
 		a.collectLoginFailures()
 		if tick%4 == 1 {
 			a.cfBanSweep(c)

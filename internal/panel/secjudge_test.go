@@ -7,33 +7,46 @@ import (
 
 func TestScoreSource(t *testing.T) {
 	objs := map[string]objCtx{"site:1": {Sensitivity: "private", Clients: []string{"bitwarden"}}}
-	// on a reputation list and scanning: clearly malicious
-	s := secSource{Rep: []string{"firehol_level1"}, Scans: 2, Objects: []string{"site:1"}, Client: "bitwarden"}
-	score, why := scoreSource(s, objs)
-	if score < 70 || secLevel(score, 70) != "malicious" || len(why) != 2 {
-		t.Fatalf("%d %+v", score, why)
+	level := func(s secSource) (int, string) { sc, _ := scoreSource(s, objs); return sc, secLevel(s, sc, 85) }
+	// what was banned before: a listed research scanner from a cloud network, one request
+	if sc, lv := level(secSource{Rep: []string{"firehol_level1"}, Cloud: true, Req: 1}); lv != "" {
+		t.Fatalf("one request from a listed network is not acted on: %d %s", sc, lv)
 	}
-	// a curl to the private vault: wrong client (30) + a tool + two refusals (10)
-	s = secSource{Kind: "tool", Denied: 2, Objects: []string{"site:1"}}
-	score, why = scoreSource(s, objs)
-	if score != 40 || secLevel(score, 70) != "suspicious" {
-		t.Fatalf("%d %+v", score, why)
+	if _, lv := level(secSource{Rep: []string{"firehol_level1"}, Kind: "scanner", Req: 2}); lv != "" {
+		t.Fatal("an internet survey with two requests is left alone")
+	}
+	// a search engine or an AI crawler from a cloud network, refused by a private app's rule
+	if sc, lv := level(secSource{Kind: "search", Cloud: true, Denied: 20, Objects: []string{"site:1"}, Req: 40}); sc != 0 || lv != "" {
+		t.Fatalf("expected visitors: %d %s", sc, lv)
+	}
+	if _, lv := level(secSource{Kind: "ai", Req: 500, Cloud: true}); lv != "" {
+		t.Fatal("busy AI crawler alone is not a threat")
+	}
+	// a real attacker: listed, scanning paths, blocked by the WAF, guessing passwords
+	sc, lv := level(secSource{Rep: []string{"firehol_level1"}, Scans: 8, WAF: 3, AuthFail: 6, Req: 60})
+	if lv != "malicious" || sc < 85 {
+		t.Fatalf("attacker: %d %s", sc, lv)
+	}
+	// plenty of points but no hard evidence: at most suspicious, never banned
+	s := secSource{Rep: []string{"x"}, Kind: "scanner", Denied: 10, Cloud: true, Objects: []string{"site:1"}, Req: 5}
+	if sc, lv := level(s); lv == "malicious" || sc < 55 || lv != "suspicious" {
+		t.Fatalf("circumstantial only: %d %s", sc, lv)
 	}
 	// the official app from home: nothing
-	s = secSource{Client: "bitwarden", Objects: []string{"site:1"}, Req: 50}
-	if score, _ := scoreSource(s, objs); score != 0 {
-		t.Fatal(score)
+	if sc, _ := level(secSource{Client: "bitwarden", Objects: []string{"site:1"}, Req: 50}); sc != 0 {
+		t.Fatal(sc)
 	}
 	// caps: many WAF hits count at most 45
-	s = secSource{WAF: 100}
-	if score, _ := scoreSource(s, nil); score != 45 {
-		t.Fatal(score)
+	if sc, _ := scoreSource(secSource{WAF: 100}, nil); sc != 45 {
+		t.Fatal(sc)
 	}
-	// learned habits: an unusual client and a new country add up
+	// learned habits add a little, never for welcome bots
 	b := &secBaseline{Ready: true, Countries: map[string]float64{"NZ": 1}, Clients: map[string]float64{"bitwarden": 1}}
-	s = secSource{Country: "US", Objects: []string{"site:2"}}
-	if score, _ := scoreSource(s, map[string]objCtx{"site:2": {Baseline: b}}); score != 25 {
-		t.Fatal(score)
+	if sc, _ := scoreSource(secSource{Country: "US", Objects: []string{"site:2"}}, map[string]objCtx{"site:2": {Baseline: b}}); sc != 15 {
+		t.Fatal(sc)
+	}
+	if sc, _ := scoreSource(secSource{Country: "US", Kind: "search", Objects: []string{"site:2"}}, map[string]objCtx{"site:2": {Baseline: b}}); sc != 0 {
+		t.Fatal(sc)
 	}
 }
 

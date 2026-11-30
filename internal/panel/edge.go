@@ -56,7 +56,7 @@ func init() {
 
 	change.Register(change.Kind{
 		Name: "edge.install", Perm: "sites.manage", Scope: "sites:write", Title: "kind.edge.install", Params: noParams,
-		CLI: "berth edge install", Heavy: true, MemMB: 1200, // the first start builds the Caddy image
+		CLI: "berth edge install", Heavy: true, MemMB: 400, // a ready-made image is downloaded (building it here, the fallback, needs far more)
 		Plan: func(env change.Env, _ json.RawMessage) (change.Plan, error) {
 			st, err := svc(env).edgeStatus(env.Ctx, env.Host)
 			if err != nil {
@@ -74,7 +74,7 @@ func init() {
 				Commands: []string{
 					"mkdir -p " + caddy.Root + "/{config,data,logs,sites,run}",
 					"docker network create " + caddy.Network,
-					"docker compose -p " + caddy.Project + " up -d   # " + "builds " + caddy.Image + " on first run",
+					"docker compose -p " + caddy.Project + " up -d   # " + caddy.Image + ": the ready-made image from Berth's releases (SHA-256 checked), or built here",
 				},
 				Affected: []change.Object{projObj(caddy.Project, env.Host), {Type: "network", ID: caddy.Network}},
 				Undoable: true}, nil
@@ -97,7 +97,7 @@ func init() {
 
 	change.Register(change.Kind{
 		Name: "edge.upgrade", Perm: "sites.manage", Scope: "sites:write", Title: "kind.edge.upgrade", Params: noParams,
-		CLI: "berth edge upgrade", Heavy: true, MemMB: 1200, // builds the new Caddy image
+		CLI: "berth edge upgrade", Heavy: true, MemMB: 400, // the same
 		Plan: func(env change.Env, _ json.RawMessage) (change.Plan, error) {
 			st, err := svc(env).edgeStatus(env.Ctx, env.Host)
 			if err != nil {

@@ -1437,6 +1437,7 @@
  "plan.ban.add": "在这台主机上封禁 {addr}（{minutes} 分钟；0 表示永久）。只拦新连接",
  "plan.ban.add_self": "注意：这会封掉你自己现在的地址！在这台主机上封禁 {addr}（{minutes} 分钟）",
  "plan.ban.auto": "防爆破：{addr} 登录失败 {count} 次（{kinds}），自动封禁 {minutes} 分钟",
+ "plan.ban.rejudge": "安全规则放宽后重新判断：解封了 {n} 个按旧规则自动封禁的地址，仍有实际恶意行为的会被重新封禁",
  "plan.ban.remove": "解除对 {addr} 的封禁，并清掉它的失败记录",
  "plan.ban.sync_cf_off": "从 Cloudflare 撤回对 {addr} 的封禁",
  "plan.ban.sync_cf_on": "把 {addr} 的封禁同步到 Cloudflare（账号下所有域名在边缘就拦截）",

@@ -76,6 +76,7 @@ name: %[1]s
 services:
   caddy:
     image: %[2]s
+    pull_policy: never # never looked up on Docker Hub: downloaded from Berth's releases or built here
     build:
       context: .
       args:
@@ -177,7 +178,11 @@ func (a *Admin) Prepare(ctx context.Context, waf bool) (map[string]any, error) {
 	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(ComposeFor(waf)), 0o644); err != nil {
 		return nil, err
 	}
-	return map[string]any{"network_created": created, "dir": dir}, nil
+	var steps []string
+	if err := EnsureImage(ctx, ImageFor(waf), dir, func(s string) { steps = append(steps, s) }); err != nil {
+		return nil, err
+	}
+	return map[string]any{"network_created": created, "dir": dir, "steps": steps}, nil
 }
 
 // Validate checks a config with `caddy validate` inside the running container.

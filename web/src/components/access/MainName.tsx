@@ -41,7 +41,10 @@ export function GoToMainName({ onUnreachable, onWait, signedIn = true }: { onUnr
       if (w.public_name && w.current === w.public_name) return // opened from outside by the public name: stay
       if (new URL(w.lan).hostname === location.hostname) return // already on it (whatever the server saw): never loop
       if (!(await reachable(w.lan))) { if (live) onUnreachable?.(w); return }
-      const h = await get<{ url: string }>('/api/v1/access/hop?to=lan&path=' + encodeURIComponent(location.pathname + location.search)).catch(() => null)
+      // a guided tour in progress goes along (its flag is in this origin's storage only)
+      const touring = localStorage.getItem('berth.tour') === '1' && !location.search.includes('tour=1')
+      const path = location.pathname + location.search + (touring ? (location.search ? '&' : '?') + 'tour=1' : '')
+      const h = await get<{ url: string }>('/api/v1/access/hop?to=lan&path=' + encodeURIComponent(path)).catch(() => null)
       if (live && h?.url) location.replace(h.url)
     })()
     return () => { live = false }

@@ -1437,6 +1437,7 @@
  "plan.ban.add": "在這台主機上封鎖 {addr}（{minutes} 分鐘；0 表示永久）。只擋新連線",
  "plan.ban.add_self": "注意：這會封鎖你自己現在的位址！在這台主機上封鎖 {addr}（{minutes} 分鐘）",
  "plan.ban.auto": "防爆破：{addr} 登入失敗 {count} 次（{kinds}），自動封鎖 {minutes} 分鐘",
+ "plan.ban.rejudge": "安全規則放寬後重新判斷：解封了 {n} 個按舊規則自動封鎖的位址，仍有實際惡意行為的會被重新封鎖",
  "plan.ban.remove": "解除對 {addr} 的封鎖，並清掉它的失敗紀錄",
  "plan.ban.sync_cf_off": "從 Cloudflare 撤回對 {addr} 的封鎖",
  "plan.ban.sync_cf_on": "把 {addr} 的封鎖同步到 Cloudflare（帳號下所有網域在邊緣就攔截）",
