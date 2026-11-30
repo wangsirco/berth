@@ -1,7 +1,11 @@
 import { AccentPicker } from '@/components/ui/AccentPicker'
+import { Bot } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Box, Notice, Pill, Row } from '@/components/ui/Box'
+import { ago } from '@/lib/format'
 import { useApi } from '@/lib/hooks'
-import { Box, Notice } from '@/components/ui/Box'
+
 import { Button } from '@/components/ui/Button'
 import { Field, Input, Segmented, Select, Switch } from '@/components/ui/Field'
 import { ApiError, patch, post } from '@/lib/api'
@@ -39,6 +43,7 @@ export default function AccountPage() {
       <div className="mx-auto grid max-w-5xl gap-4 lg:grid-cols-2">
         <div className="space-y-4">
           {note && <Notice tone={note.tone}>{note.text}</Notice>}
+          <AccountInfo />
           <MyQuota />
           <AiSettings />
           <Box title={t('account.profile')}>
@@ -65,6 +70,7 @@ export default function AccountPage() {
           <PasskeyList onChange={refresh} highlight={movedHere} />
           <TotpSetup onChange={refresh} />
           <LoginModeCard />
+          <TelegramLogin />
           <SshKeys />
         </div>
       </div>
@@ -143,4 +149,59 @@ function QuickToggle() {
     <Switch checked={on} onChange={(v) => { localStorage.setItem('berth.quick', v ? '1' : '0'); setOn(v) }} label={t('account.quick')} />
     <p className="mt-1 text-[12px] text-mute">{t('account.quick_hint')}</p>
   </div>
+}
+
+// AccountInfo: who you are here — the same facts an administrator sees in the member list
+function AccountInfo() {
+  const t = useT()
+  const { user } = useAuth()
+  if (!user) return null
+  const u = user as typeof user & { created_at?: number; last_login_at?: number }
+  const row = (k: string, v: React.ReactNode) => <div className="flex gap-3 py-1 text-[13px]"><span className="w-24 shrink-0 text-mute">{k}</span><span className="min-w-0 flex-1">{v}</span></div>
+  return (
+    <Box title={t('account.info')}>
+      <div className="px-4 py-2" data-account-info>
+        {row(t('account.username'), <span className="num">@{user.username}</span>)}
+        {row(t('users.role'), <Pill tone={user.role === 'super' ? 'acc' : undefined}>{t('role.' + user.role)}</Pill>)}
+        {u.last_login_at ? row(t('account.last_login'), ago(u.last_login_at, t)) : null}
+        {u.created_at ? row(t('account.created'), new Date(u.created_at * 1000).toLocaleDateString()) : null}
+        <p className="pt-1 text-[12px] text-mute">{user.role === 'super' ? t('account.info_super') : t('account.info_member')}</p>
+      </div>
+    </Box>
+  )
+}
+
+// TelegramLogin: sign in by confirming in your own Telegram bot, switched on per bot
+interface Channel { id: number; name: string; kind: string; categories?: string[]; prefs: { control?: boolean; login?: boolean } & Record<string, unknown> }
+function TelegramLogin() {
+  const t = useT()
+  const ch = useApi<{ items: Channel[] }>('/api/v1/me/channels')
+  const [err, setErr] = useState('')
+  const bots = (ch.data?.items ?? []).filter((c) => c.kind === 'telegram')
+  const set = async (c: Channel, login: boolean) => {
+    setErr('')
+    try {
+      await post('/api/v1/me/channels', { id: c.id, name: c.name, categories: c.categories, prefs: { ...c.prefs, login, control: login ? true : c.prefs.control } })
+      await ch.reload()
+    } catch (e) { setErr((e as ApiError).message) }
+  }
+  return (
+    <Box title={<span className="inline-flex items-center gap-2"><Bot className="size-4 text-acc" />{t('account.tg_login')}</span>}>
+      <div className="px-4 pt-2 text-[12.5px] text-mute">{t('account.tg_login_d')}</div>
+      {err && <div className="px-4 pt-2"><Notice tone="bad">{err}</Notice></div>}
+      {ch.data && bots.length === 0 && (
+        <div className="px-4 py-3 text-[13px]">{t('account.tg_none')} <Link className="text-acc hover:underline" to="/local/monitor?tab=channels">{t('account.tg_add')} →</Link></div>
+      )}
+      {bots.map((c) => (
+        <Row key={c.id}>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13.5px] font-semibold">{c.name}</div>
+            {c.prefs.control === false && <div className="text-[12px] text-mute">{t('account.tg_control_off')}</div>}
+          </div>
+          <span data-tg-login={c.id}><Switch checked={!!c.prefs.login && c.prefs.control !== false} onChange={(v) => void set(c, v)} label={<span className="sr-only">{t('account.tg_login')}</span>} /></span>
+        </Row>
+      ))}
+      {bots.length > 0 && <p className="px-4 pb-3 text-[12px] text-mute">{t('account.tg_login_note')}</p>}
+    </Box>
+  )
 }

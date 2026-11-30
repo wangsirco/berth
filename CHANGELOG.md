@@ -2,6 +2,25 @@
 
 简体中文在前，English below each version.
 
+## 2.3.1 · 2026-12-01
+
+这一版把「你自己的账号」收拢到一个地方。从成员列表点自己，或者从左下角进「我的账户」，看到的是同一页；用 Telegram 登录的开关也放到了这里，不用再去通知设置里找。
+
+### 我的账户，一页看全
+- 新增「账号」卡片：用户名、角色、上次登录、创建时间一目了然，并写明哪些设置由管理员管、哪些在这里自己改。
+- 在「成员」里点你自己，直接进「我的账户」，列表里标着「我」。管理员面板只用来管理别人，不会再出现在自己身上，也就不会误把自己停用或降级。
+
+### 用 Telegram 登录，开关就在账户里
+- 「我的账户」新增「用 Telegram 登录」，你连接的每个机器人各有一个开关。打开后，登录页填用户名，在机器人里点「是我」就能进；设了二次验证的照样要验证。
+- 还没连接机器人时，卡片会带你去添加。手机丢了，在这里一键关掉。
+
+---
+
+This release gathers everything about your own account in one place. Clicking yourself under Members and opening My account now lead to the same page, and the Telegram sign-in switch lives there too.
+
+- **My account, all in one page**: an Account card with your user name, role, last sign-in and creation date, and which settings an administrator manages. Clicking yourself under Members opens My account, marked "You"; the admin form is for managing others only.
+- **Telegram sign-in switch on your account**: one switch per connected bot; enter your user name on the sign-in page and tap "It's me" in the bot (a second step still applies). With no bot yet, the card takes you to add one.
+
 ## 2.3.0 · 2026-12-01
 
 这一版让你很多时候不用打开面板：在 Telegram 里就能看服务器、网站、应用、插件和容器的状态，重启、封禁、跑备份、批准操作，也能直接改通知设置。通知本身也细到了每一条，收哪些、什么时候收都由你定；每一次远程操作都留有记录，看得见也撤得回。

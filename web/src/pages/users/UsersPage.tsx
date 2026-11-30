@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from '@/lib/auth'
 import { useChange } from '@/components/change/ChangeDialog'
 import { useHost } from '@/components/shell/host'
 import { Box, Dot, Pill, Row } from '@/components/ui/Box'
@@ -19,14 +21,17 @@ export default function UsersPage() {
   const users = useApi<{ items: User[] }>('/api/v1/users')
   const perms = useApi<{ items: PermDef[] }>('/api/v1/permissions')
   const [edit, setEdit] = useState<User | 'new' | null>(null)
+  const { user: me } = useAuth()
+  const nav = useNavigate()
   return (
     <>
       <Box title={t('nav.users')} count={users.data?.items.length} right={<Button size="sm" variant="primary" onClick={() => setEdit('new')}>{t('users.new')}</Button>}>
         {users.data?.items.map((u) => (
-          <Row key={u.id} onClick={() => setEdit(u)}>
+          // your own account lives on one page (My account), not in a second, shorter form here
+          <Row key={u.id} onClick={() => (u.id === me?.id ? nav('/account') : setEdit(u))}>
             <Dot state={u.disabled ? 'off' : 'ok'} />
             <div className="min-w-0 flex-1">
-              <div className="text-[13.5px] font-semibold">{u.display_name} <span className="font-normal text-mute">@{u.username}</span></div>
+              <div className="text-[13.5px] font-semibold">{u.display_name} <span className="font-normal text-mute">@{u.username}</span>{u.id === me?.id && <Pill tone="acc" className="ml-1.5">{t('users.me')}</Pill>}</div>
               <div className="text-[12px] text-mute">{t('mode.' + u.login_mode)} · {u.last_login_at ? t('users.last_login', { when: ago(u.last_login_at, t) }) : t('users.never')}</div>
             </div>
             <Pill tone={u.role === 'super' ? 'acc' : undefined}>{t('role.' + u.role)}</Pill>

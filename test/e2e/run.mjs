@@ -1261,6 +1261,33 @@ await spec('store-trust', async () => {
   assert((await change('napp.thirdparty.remove', { id: 'demo-notes' })).status === 'done', 'removed')
 })
 
+await spec('account-merge', async () => {
+  // your own account is one page: clicking yourself under Members opens My account, which also
+  // has the account facts and the Telegram sign-in switch
+  await page.goto(`${BASE}/local/users`)
+  await waitText('@e2e', 15000)
+  await click('::-p-xpath(//*[contains(normalize-space(.), "@e2e") and not(*[contains(normalize-space(.), "@e2e")])])')
+  await page.waitForFunction(() => location.pathname === '/account', { timeout: 10000 })
+  await page.waitForSelector('[data-account-info]', { timeout: 10000 })
+  await waitText('用 Telegram 登录')
+  await page.screenshot({ path: OUT + 'account-merged.png', fullPage: true })
+})
+
+await spec('vm-usage', async () => {
+  // the machines page: charts at the top, one card per machine with what it uses, details on click
+  await page.goto(`${BASE}/local/vms`)
+  await page.waitForSelector('[data-vm-cards]', { timeout: 20000 })
+  const cards = await page.$$('[data-vm-card]')
+  if (cards.length === 0) return // no machines on this server
+  await page.waitForSelector('[data-vm-overview]')
+  await sleep(16000) // three readings, so the lines have something to draw
+  await page.screenshot({ path: OUT + 'vms-overview.png', fullPage: true })
+  await cards[0].click()
+  await page.waitForSelector('[role=dialog]', { timeout: 10000 })
+  await sleep(1500)
+  await page.screenshot({ path: OUT + 'vms-drawer.png' })
+})
+
 await spec('tour', async () => {
   // the guided tour: the main places, then one real change together, then the audit log
   const on = (cmd) => sh('ssh', [HOST, cmd])
