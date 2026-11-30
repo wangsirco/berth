@@ -30,12 +30,12 @@ func TestObjFromArgs(t *testing.T) {
 func TestMCPActivityRecorded(t *testing.T) {
 	c := newTC(t)
 	c.withFakeAgent()
-	u := c.mkUser("iwsheng", "correct horse 9", "super")
+	u := c.mkUser("alice", "correct horse 9", "super")
 	tok, _ := c.app.issueToken(u, tokenSpec{Kind: "agt", Name: "claude", Scopes: []string{"containers:read", "containers:write"}, DangerPolicy: "run"})
 	mcpCall(c, tok, "tools/call", map[string]any{"name": "get_container", "arguments": map[string]any{"name": "n8n"}})
 	mcpCall(c, tok, "tools/call", map[string]any{"name": "container_restart", "arguments": map[string]any{"name": "n8n"}})
 
-	_, out := c.loginAndGet("iwsheng", "correct horse 9", "/api/v1/tokens/activity")
+	_, out := c.loginAndGet("alice", "correct horse 9", "/api/v1/tokens/activity")
 	items := out["items"].([]any)
 	if len(items) != 1 {
 		t.Fatalf("%v", out)
@@ -49,7 +49,7 @@ func TestMCPActivityRecorded(t *testing.T) {
 	if last["method"] != "container_restart" || last["kind"] != "container.restart" || last["obj_type"] != "container" || last["change_id"] == "" {
 		t.Fatalf("%v", last)
 	}
-	_, obj := c.loginAndGet("iwsheng", "correct horse 9", "/api/v1/hosts/local/activity?type=container&id="+last["obj_id"].(string))
+	_, obj := c.loginAndGet("alice", "correct horse 9", "/api/v1/hosts/local/activity?type=container&id="+last["obj_id"].(string))
 	if n := len(obj["items"].([]any)); n < 1 {
 		t.Fatalf("object activity: %v", obj)
 	}

@@ -2,6 +2,47 @@
 
 简体中文在前，English below each version.
 
+## 2.3.0 · 2026-12-01
+
+这一版让你很多时候不用打开面板：在 Telegram 里就能看服务器、网站、应用、插件和容器的状态，重启、封禁、跑备份、批准操作，也能直接改通知设置。通知本身也细到了每一条，收哪些、什么时候收都由你定；每一次远程操作都留有记录，看得见也撤得回。
+
+### 在 Telegram 里管服务器
+- 机器人有命令菜单和按钮：服务器状态、正在发生的告警、等待批准的操作、网站、应用、插件、容器、封禁、备份。
+- 能直接操作：重启、停止、启动容器和应用，看容器最近的日志，切换插件的运行方式，封禁和解封 IP，立即备份，批准或拒绝操作。
+- 告警消息自带对应的按钮：容器停了可以直接重启，备份失败可以重试，可疑地址可以一键封禁，每条都能「1 小时内别再提醒」。
+- 在机器人里也能改这个渠道收哪些通知、最低级别、免打扰时段，或者暂停几个小时。
+- 按你账号的权限执行，需要审批的照样先等批准；停止、封禁会再确认一次；只认你绑定的那个聊天。
+- 新的机器人第一次接通时会发来主菜单，点开就能用。
+
+### 用 Telegram 登录
+- 登录页填好用户名，点「用 Telegram 登录」，机器人会问「有人要登录，是你吗」，写明来自哪里、用的什么浏览器；点「是我」就进，点「不是我」就拒绝，两分钟不点自动作废。
+- 账号设了二次验证的，确认后照样要验证；只用 Passkey 的账号不能这样登录。
+- 要在通知渠道里打开「允许用这个机器人确认登录」才会生效；每一次允许或拒绝都记在渠道的操作记录里。
+
+### 每个渠道都有自己的操作记录
+- 通知渠道下面列出通过它做过的每一件事：时间、谁、改了什么、风险高低、能不能撤销，能撤销的可以直接撤销。
+- 能在机器人里操作的渠道默认展开记录，并写明令牌泄露时该怎么做。
+
+### 通知：渠道更多，订阅到每一条
+- 渠道改成一排卡片，Telegram 排第一；新增 Gotify 和 Discord；企业微信、钉钉、飞书收在「更多」里。
+- 添加 Telegram 时给机器人发一句 /start，点「自动获取」就填好 Chat ID。
+- 每个渠道可以逐条选择收哪些通知，设最低级别（全部 / 重要以上 / 仅紧急）和免打扰时段。
+- 新增「操作记录」类通知：面板、命令行或 AI 助手做的操作失败时告诉你，想知道每次改动的也可以打开。
+
+### 更顺手的地方
+- 首页快捷入口点「添加」会列出面板的所有页面，点一下就加，也能搜索；自定义网址放在最下面。
+- 二次验证页写明你的账号能用哪些方式、为什么没有 6 位验证码框，Passkey 在当前浏览器用不了时告诉你怎么办；账号安全页列出已设置的二次验证。
+
+---
+
+This release often saves you opening the panel: you can even sign in by confirming in Telegram, and Telegram shows the status of servers, sites, apps, plugins and containers, restarts, bans, backs up and approves, and changes your notification settings. Notifications are chosen item by item, and every remote action is recorded and can be undone.
+
+- **Run the server from Telegram**: a command menu and buttons for status, alerts, approvals, sites, apps, plugins, containers, bans and backups; restart, stop and start, recent logs, plugin run modes, ban and unban, back up now, approve or reject. Alerts carry the matching buttons and a "not for an hour". Settings and pauses can be changed in the bot. It acts with your account's permissions, keeps approvals, asks again before stopping or banning, and listens only to your chat.
+- **Sign in with Telegram**: enter your user name and confirm "It's me" in your bot (where and which browser are shown); a second step still applies, Passkey-only accounts can't use it, and it works only where you switch it on.
+- **A log for every channel**: what was done through it — when, by whom, what, how risky, and an undo button where possible; open by default for bots that can act.
+- **More channels, item-by-item subscriptions**: channel cards with Telegram first, Gotify and Discord added; the Telegram Chat ID is found for you; per-channel items, minimum level and quiet hours; a new "changes" category tells you when something failed.
+- **Smoother**: the home page's "Add" lists every panel page; the second sign-in step explains which methods your account has and what to do when Passkeys don't work in this browser.
+
 ## 2.2.0 · 2026-11-30
 
 这一版我们把整个面板从头到尾按真实使用走了一遍，重点让各个功能连起来：用到一个功能时，它需要的另一个功能就在当下替你接上，不再让你自己去别的页面找。同时，应用商店的版本跟着官方走，插件和应用也能一眼看出是谁做的。

@@ -1,4 +1,4 @@
-import { KeyRound } from 'lucide-react'
+import { KeyRound, Loader2, Send } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
@@ -12,7 +12,7 @@ import type { User } from '@/lib/types'
 import { AuthCard } from './AuthCard'
 import { LoginNameNotice } from '@/components/access/MainName'
 
-type Login = { stage: 'full' | 'second_step'; csrf: string; user?: User; methods?: string[] }
+type Login = { stage: 'full' | 'second_step'; csrf: string; user?: User; methods?: string[]; passkey_names?: string[]; reason?: 'exposed' | 'account' }
 
 export default function LoginPage() {
   const t = useT()
@@ -21,11 +21,13 @@ export default function LoginPage() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [second, setSecond] = useState<string[] | null>(null)
+  const [why, setWhy] = useState<{ names: string[]; reason: string }>({ names: [], reason: 'account' })
   const [code, setCode] = useState('')
   const [recovery, setRecovery] = useState(false)
   const [remember, setRemember] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [tg, setTg] = useState(false)
   const codeRef = useRef<HTMLInputElement>(null)
   const [needsSetup, setNeedsSetup] = useState(false)
   useEffect(() => { get<{ needs_setup: boolean }>('/api/v1/meta').then((m) => setNeedsSetup(m.needs_setup)).catch(() => {}) }, [])
@@ -46,7 +48,7 @@ export default function LoginPage() {
     void wrap(async () => {
       const r = await post<Login>('/api/v1/auth/login', { username, password })
       setCsrf(r.csrf)
-      if (r.stage === 'second_step') setSecond(r.methods ?? [])
+      if (r.stage === 'second_step') { setSecond(r.methods ?? []); setWhy({ names: r.passkey_names ?? [], reason: r.reason ?? 'account' }) }
       else await done()
     })
   }
@@ -55,6 +57,25 @@ export default function LoginPage() {
     await done()
   })
   const viaPasskey = () => wrap(async () => { await passkeyLogin(remember); await done() })
+  // Telegram: the bot asks "is this you?" in the person's chat; this page waits for the answer
+  const viaTelegram = () => wrap(async () => {
+    const s = await post<{ id: string; secret: string; expires_in: number }>('/api/v1/auth/telegram', { username })
+    setTg(true)
+    try {
+      const until = Date.now() + s.expires_in * 1000
+      while (Date.now() < until) {
+        await new Promise((res) => setTimeout(res, 2000))
+        const r = await post<Login | { stage: 'waiting' }>(`/api/v1/auth/telegram/${s.id}`, { secret: s.secret })
+        if (r.stage === 'waiting') continue
+        const l = r as Login
+        setCsrf(l.csrf)
+        if (l.stage === 'second_step') { setSecond(l.methods ?? []); setWhy({ names: l.passkey_names ?? [], reason: l.reason ?? 'account' }) }
+        else await done()
+        return
+      }
+      throw new Error(t('login.tg_timeout'))
+    } finally { setTg(false) }
+  })
   const pkOK = passkeySupported() && !onIPAddress()
 
   if (second) {
@@ -62,6 +83,11 @@ export default function LoginPage() {
       <AuthCard title={t('login.second_title')} sub={t('login.second_sub')}>
         <div className="space-y-3">
           {err && <Notice tone="bad">{err}</Notice>}
+          <div className="rounded-[var(--radius-box)] bg-soft px-3 py-2 text-[12.5px] text-mute" data-second-why>
+            <p>{t(why.reason === 'exposed' ? 'login.why_exposed' : 'login.why_account')}</p>
+            <p className="mt-1">{t('login.your_methods')}{[second.includes('totp') && t('login.m_totp'), second.includes('passkey') && t('login.m_passkey', { names: why.names.join('、') })].filter(Boolean).join(t('login.m_or'))}</p>
+            {!second.includes('totp') && <p className="mt-1">{t('login.no_totp_box')}</p>}
+          </div>
           {second.includes('totp') && (
             <form onSubmit={(e) => { e.preventDefault(); void sendCode(code) }}>
               <Label htmlFor="code">{recovery ? t('login.recovery_code') : t('login.totp_code')}</Label>
@@ -76,7 +102,8 @@ export default function LoginPage() {
             </form>
           )}
           <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />{t('login.remember')}</label>
-          {second.includes('passkey') && pkOK && <Button className="w-full" onClick={viaPasskey} disabled={busy}><KeyRound className="size-4" />{t('login.use_passkey_instead')}</Button>}
+          {second.includes('passkey') && pkOK && <Button className="w-full" variant={second.includes('totp') ? 'default' : 'primary'} onClick={viaPasskey} disabled={busy}><KeyRound className="size-4" />{t(second.includes('totp') ? 'login.use_passkey_instead' : 'login.passkey')}</Button>}
+          {second.includes('passkey') && !second.includes('totp') && (!pkOK || err) && <Notice tone="warn">{(!pkOK ? (onIPAddress() ? t('login.passkey_needs_name') : t('login.passkey_unsupported')) + ' ' : '') + t('login.passkey_stuck', { names: why.names.join('、') })}</Notice>}
           {second.includes('recovery') && <button className="text-[12.5px] text-acc hover:underline" onClick={() => { setRecovery(!recovery); setCode('') }}>{recovery ? t('login.use_totp') : t('login.use_recovery')}</button>}
         </div>
       </AuthCard>
@@ -94,6 +121,9 @@ export default function LoginPage() {
       <div className="my-3 flex items-center gap-2 text-[12px] text-mute"><span className="h-px flex-1 bg-line" />{t('login.or')}<span className="h-px flex-1 bg-line" /></div>
       <Button className="w-full" onClick={viaPasskey} disabled={busy || !pkOK}><KeyRound className="size-4" />{t('login.passkey')}</Button>
       {!pkOK && <p className="mt-2 text-[12px] text-mute">{onIPAddress() ? t('login.passkey_needs_name') : t('login.passkey_unsupported')}</p>}
+      <Button className="mt-2 w-full" onClick={viaTelegram} disabled={busy || !username} data-tg-login><Send className="size-4" />{t('login.telegram')}</Button>
+      {tg ? <div className="mt-2"><Notice><span className="flex items-center gap-2"><Loader2 className="size-3.5 animate-spin" />{t('login.tg_waiting')}</span></Notice></div>
+        : <p className="mt-2 text-[12px] text-mute">{username ? t('login.tg_hint') : t('login.tg_need_name')}</p>}
     </AuthCard>
   )
 }

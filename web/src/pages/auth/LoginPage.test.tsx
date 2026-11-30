@@ -20,7 +20,7 @@ describe('LoginPage', () => {
     post.mockResolvedValueOnce({ stage: 'second_step', csrf: 'c', methods: ['totp', 'passkey'] })
       .mockRejectedValueOnce(new ApiError(401, 'auth.bad_code', '验证码不对或已用过'))
     ui()
-    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'iwsheng' } })
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'alice' } })
     fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'correct horse 9' } })
     fireEvent.click(screen.getByRole('button', { name: '登录' }))
     const code = await screen.findByLabelText('验证码')

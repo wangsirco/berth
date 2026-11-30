@@ -4,8 +4,8 @@ import "testing"
 
 func TestSettingsRefuseLockOutAndUndo(t *testing.T) {
 	c := newTC(t)
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	c.login("iwsheng", "correct horse 9")
+	c.mkUser("alice", "correct horse 9", "super")
+	c.login("alice", "correct horse 9")
 	r, out := c.do("PUT", "/api/v1/settings", map[string]any{"values": map[string]string{"access.allow_cidrs": "10.0.0.0/8"}})
 	if r.StatusCode != 400 || out["error"].(map[string]any)["code"] != "settings.would_lock_out" {
 		t.Fatalf("%d %v", r.StatusCode, out)
@@ -28,11 +28,11 @@ func TestSettingsRefuseLockOutAndUndo(t *testing.T) {
 
 func TestSettingEntryKeepsThisBrowserIn(t *testing.T) {
 	c := newTC(t)
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	c.login("iwsheng", "correct horse 9")
+	c.mkUser("alice", "correct horse 9", "super")
+	c.login("alice", "correct horse 9")
 	c.do("PUT", "/api/v1/settings", map[string]any{"values": map[string]string{"access.entry": "/b-7f3k2q"}})
 	c.do("POST", "/api/v1/auth/logout", nil)
-	if r, _ := c.do("POST", "/api/v1/auth/login", map[string]string{"username": "iwsheng", "password": "correct horse 9"}); r.StatusCode != 200 {
+	if r, _ := c.do("POST", "/api/v1/auth/login", map[string]string{"username": "alice", "password": "correct horse 9"}); r.StatusCode != 200 {
 		t.Fatalf("locked out after setting the entry: %d", r.StatusCode)
 	}
 }

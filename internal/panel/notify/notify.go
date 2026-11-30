@@ -35,11 +35,12 @@ type Message struct {
 type Action struct {
 	Title string `json:"title"`
 	Data  string `json:"action"`
+	Row   int    `json:"row,omitempty"` // Telegram: which line of buttons (0 = first)
 }
 
 // Config holds one channel's settings (sealed by the panel).
 type Config struct {
-	Kind string `json:"kind"` // webpush | telegram | email | bark | ntfy | webhook | serverchan | pushplus | wecom | dingtalk | feishu
+	Kind string `json:"kind"` // webpush | telegram | email | bark | ntfy | gotify | discord | webhook | serverchan | pushplus | wecom | dingtalk | feishu
 
 	// webpush
 	Subscription json.RawMessage `json:"subscription,omitempty"`
@@ -54,7 +55,7 @@ type Config struct {
 	To       string `json:"to,omitempty"`
 	// bark, ntfy, webhook
 	URL      string `json:"url,omitempty"`
-	Token    string `json:"token,omitempty"`    // ntfy access token
+	Token    string `json:"token,omitempty"`    // ntfy access token; Gotify application token
 	Template string `json:"template,omitempty"` // webhook body (text/template over Message)
 	// serverchan (SendKey), pushplus (token)
 	Key string `json:"key,omitempty"`
@@ -98,14 +99,23 @@ func Send(ctx context.Context, c Config, v VAPID, m Message) error {
 		}
 		msg := map[string]any{"chat_id": c.ChatID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": true}
 		if len(m.Actions) > 0 {
-			row := []map[string]string{}
-			for _, a := range m.Actions {
-				row = append(row, map[string]string{"text": a.Title, "callback_data": a.Data})
-			}
-			msg["reply_markup"] = map[string]any{"inline_keyboard": [][]map[string]string{row}}
+			msg["reply_markup"] = map[string]any{"inline_keyboard": Keyboard(m.Actions)}
 		}
 		body, _ := json.Marshal(msg)
 		return post(ctx, telegramAPI+"/bot"+c.BotToken+"/sendMessage", "application/json", body, nil)
+	case "gotify":
+		body, _ := json.Marshal(map[string]any{"title": m.Title, "message": m.Body + map[bool]string{true: "\n" + m.URL}[m.URL != ""],
+			"priority": map[string]int{"critical": 8, "warn": 5}[m.Severity] + map[bool]int{true: 2}[m.Severity == "" || m.Severity == "info"],
+			"extras":   map[string]any{"client::notification": map[string]any{"click": map[string]string{"url": m.URL}}}})
+		return post(ctx, strings.TrimRight(c.URL, "/")+"/message", "application/json", body, map[string]string{"X-Gotify-Key": c.Token})
+	case "discord":
+		emb := map[string]any{"title": truncRunes(m.Title, 250), "description": truncRunes(m.Body, 4000),
+			"color": map[string]int{"critical": 0xd1242f, "warn": 0xbf8700}[m.Severity] + map[bool]int{true: 0x1f883d}[m.Severity != "critical" && m.Severity != "warn"]}
+		if m.URL != "" {
+			emb["url"] = m.URL
+		}
+		body, _ := json.Marshal(map[string]any{"username": "Berth", "embeds": []any{emb}})
+		return post(ctx, c.URL, "application/json", body, nil)
 	case "email":
 		return sendMail(c, m)
 	case "bark":
@@ -163,6 +173,33 @@ func topic(tag string) string {
 	}
 	return t
 }
+
+// Keyboard lays buttons out in rows: by their Row, at most three to a row.
+func Keyboard(acts []Action) [][]map[string]string {
+	var rows [][]map[string]string
+	idx := map[int]int{}
+	for _, a := range acts {
+		i, ok := idx[a.Row]
+		if !ok || len(rows[i]) >= 3 {
+			rows = append(rows, nil)
+			i = len(rows) - 1
+			idx[a.Row] = i
+		}
+		rows[i] = append(rows[i], map[string]string{"text": a.Title, "callback_data": a.Data})
+	}
+	return rows
+}
+
+func truncRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}
+
+// EscapeHTML makes text safe inside a Telegram HTML message.
+func EscapeHTML(s string) string { return escapeHTML(s) }
 
 func escapeHTML(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)

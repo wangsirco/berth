@@ -1,31 +1,33 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useHost } from '@/components/shell/host'
 import { useChange } from '@/components/change/ChangeDialog'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { Box, Dot, Empty, Notice, Pill, Row } from '@/components/ui/Box'
 import { Field, Input, Segmented, Select, Switch, Textarea } from '@/components/ui/Field'
-import { del, errText, post } from '@/lib/api'
 import { can, useAuth } from '@/lib/auth'
 import { ago, datetime } from '@/lib/format'
 import { useApi } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
 import { useEvents } from '@/lib/useEvents'
-import { currentSubscription, pushSupported, subscribePush, unsubscribePush } from '@/lib/push'
 import { TabBar } from '@/components/ui/Tabs'
+import { Channels } from './Channels'
 
 interface Rule { key: string; category: string; severity: string; enabled: boolean; value?: number; minutes?: number; quiet?: string }
 interface AlertEv { id: number; rule: string; category: string; severity: string; host: string; state: string; started: number; resolved_at?: number; count?: number; last_at?: number; title: string; message: string }
 interface DayUp { day: string; ratio: number; avg_ms: number }
 interface Check { id: number; name: string; kind: 'http' | 'tcp'; target: string; interval: number; expect?: number; keyword?: string; insecure?: boolean; up?: boolean; last_ms?: number; last_error?: string; last_at?: number; uptime_30d: number; days?: DayUp[] }
 interface Page { slug: string; title: string; checks: number[]; note?: string }
-interface Channel { id: number; kind: string; name: string; categories: string[]; last_sent?: number; last_error?: string; hint?: string }
 
 type Tab = 'alerts' | 'uptime' | 'channels' | 'rules'
 
 export default function MonitorPage() {
   const t = useT()
-  const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(location.search).get('tab') as Tab) || 'alerts')
+  // the tab lives in the address: a reload stays on it, and other pages can link to one
+  const [sp, setSp] = useSearchParams()
+  const tab = (sp.get('tab') as Tab) || 'alerts'
+  const setTab = (v: Tab) => setSp((p) => { p.set('tab', v); return p }, { replace: true })
   const { user } = useAuth()
   const tabs: { value: Tab; label: string }[] = [
     { value: 'alerts', label: t('monitor.alerts') },
@@ -191,131 +193,6 @@ function PageDialog({ page, checks, onClose }: { page?: Page; checks: Check[]; o
         <Field label={t('monitor.page_pick')}>
           <div className="space-y-1">{checks.map((c) => <Switch key={c.id} checked={v.checks.includes(c.id)} onChange={() => toggle(c.id)} label={c.name} />)}</div>
         </Field>
-      </div>
-    </Dialog>
-  )
-}
-
-const KINDS = ['webpush', 'telegram', 'serverchan', 'pushplus', 'wecom', 'dingtalk', 'feishu', 'email', 'bark', 'ntfy', 'webhook'] as const
-
-function Channels() {
-  const t = useT()
-  const data = useApi<{ items: Channel[]; categories: string[]; vapid: string }>('/api/v1/me/channels')
-  const [add, setAdd] = useState<string | null>(null)
-  const [msg, setMsg] = useState<{ tone: 'acc' | 'bad'; text: string } | null>(null)
-  const [here, setHere] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => { void currentSubscription().then((s) => setHere(s?.endpoint ?? null)) }, [data.data])
-  const items = data.data?.items ?? []
-  const enablePush = async () => {
-    setBusy(true); setMsg(null)
-    try {
-      const id = await subscribePush(data.data!.vapid, browserName())
-      await post(`/api/v1/me/channels/${id}/test`)
-      setMsg({ tone: 'acc', text: t('monitor.push_on') })
-    } catch (e) {
-      setMsg({ tone: 'bad', text: errText(e) === 'denied' ? t('monitor.push_denied') : errText(e) })
-    } finally { setBusy(false); void data.reload() }
-  }
-  const test = async (c: Channel) => {
-    setMsg(null)
-    try { await post(`/api/v1/me/channels/${c.id}/test`); setMsg({ tone: 'acc', text: t('monitor.test_sent', { name: c.name }) }) } catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
-    void data.reload()
-  }
-  const remove = async (c: Channel) => {
-    if (c.kind === 'webpush' && here && c.hint && here.includes(c.hint)) await unsubscribePush().catch(() => {})
-    await del(`/api/v1/me/channels/${c.id}`)
-    void data.reload()
-  }
-  const toggleCat = async (c: Channel, cat: string) => {
-    const cats = c.categories.includes(cat) ? c.categories.filter((x) => x !== cat) : [...c.categories, cat]
-    await post('/api/v1/me/channels', { id: c.id, name: c.name, categories: cats })
-    void data.reload()
-  }
-  return (
-    <>
-      <Notice>{t('monitor.channels_hint')}</Notice>
-      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
-      <Box title={t('monitor.my_channels')} count={items.length} right={
-        <div className="flex gap-2">
-          {pushSupported() ? <Button size="sm" variant="primary" disabled={busy || !data.data} onClick={enablePush}>{t('monitor.enable_push')}</Button>
-            : <span className="text-[12px] text-mute">{t('monitor.push_unsupported')}</span>}
-          <Select className="h-7 text-[12.5px]" value="" onChange={(e) => e.target.value && setAdd(e.target.value)}>
-            <option value="">{t('monitor.add_channel')}</option>
-            {KINDS.filter((k) => k !== 'webpush').map((k) => <option key={k} value={k}>{t('monitor.kind_' + k)}</option>)}
-          </Select>
-        </div>}>
-        {items.length === 0 && <Empty title={t('monitor.no_channels')}>{t('monitor.no_channels_hint')}</Empty>}
-        {items.map((c) => (
-          <Row key={c.id}>
-            <Dot state={c.last_error ? 'bad' : c.last_sent ? 'ok' : 'off'} />
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="text-[13.5px] font-semibold">{c.name} <span className="font-normal text-mute">· {t('monitor.kind_' + c.kind)}{c.hint ? ' · ' + c.hint : ''}</span>
-                {c.kind === 'webpush' && here && c.hint && here.includes(c.hint) && <Pill tone="acc" className="ml-2">{t('monitor.this_browser')}</Pill>}</div>
-              <div className="flex flex-wrap gap-1">
-                {data.data?.categories.map((cat) => (
-                  <button key={cat} onClick={() => void toggleCat(c, cat)} className={'rounded-full border px-2 py-[1px] text-[11.5px] ' + (c.categories.includes(cat) ? 'border-acc bg-acc/10 text-acc' : 'border-line text-mute')}>{t('monitor.cat_' + cat)}</button>
-                ))}
-              </div>
-              {c.last_error && <div className="truncate text-[12px] text-bad">{c.last_error}</div>}
-            </div>
-            <Button size="sm" variant="ghost" onClick={() => void test(c)}>{t('monitor.test')}</Button>
-            <Button size="sm" variant="ghost" onClick={() => void remove(c)}>{t('common.delete')}</Button>
-          </Row>
-        ))}
-      </Box>
-      {add && <ChannelDialog kind={add} onClose={() => setAdd(null)} onDone={() => { setAdd(null); void data.reload() }} />}
-    </>
-  )
-}
-
-function browserName() {
-  const ua = navigator.userAgent
-  const b = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser'
-  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : ''
-  return [b, os].filter(Boolean).join(' · ')
-}
-
-const FIELDS: Record<string, { key: string; secret?: boolean; ph?: string; area?: boolean }[]> = {
-  telegram: [{ key: 'bot_token', secret: true, ph: '123456:ABC…' }, { key: 'chat_id', ph: '123456789' }],
-  email: [{ key: 'smtp_host', ph: 'smtp.example.com:465' }, { key: 'smtp_user' }, { key: 'smtp_pass', secret: true }, { key: 'from', ph: 'berth@example.com' }, { key: 'to', ph: 'me@example.com' }],
-  bark: [{ key: 'url', ph: 'https://api.day.app/<key>' }],
-  serverchan: [{ key: 'key', secret: true, ph: 'SCT… / sctp…' }],
-  pushplus: [{ key: 'key', secret: true, ph: 'token' }],
-  wecom: [{ key: 'url', ph: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…' }],
-  dingtalk: [{ key: 'url', ph: 'https://oapi.dingtalk.com/robot/send?access_token=…' }, { key: 'secret', secret: true, ph: 'SEC…' }],
-  feishu: [{ key: 'url', ph: 'https://open.feishu.cn/open-apis/bot/v2/hook/…' }, { key: 'secret', secret: true }],
-  ntfy: [{ key: 'url', ph: 'https://ntfy.sh/my-topic' }, { key: 'token', secret: true }],
-  webhook: [{ key: 'url', ph: 'https://…' }, { key: 'template', area: true, ph: '{"title": {{json .Title}}, "text": {{json .Body}}}' }],
-}
-
-function ChannelDialog({ kind, onClose, onDone }: { kind: string; onClose: () => void; onDone: () => void }) {
-  const t = useT()
-  const [name, setName] = useState(t('monitor.kind_' + kind))
-  const [cfg, setCfg] = useState<Record<string, string>>({})
-  const [err, setErr] = useState('')
-  const [busy, setBusy] = useState(false)
-  const save = async () => {
-    setBusy(true); setErr('')
-    try {
-      const r = await post<{ id: number }>('/api/v1/me/channels', { name, config: { kind, ...cfg } })
-      try { await post(`/api/v1/me/channels/${r.id}/test`) } catch (e) { setErr(t('monitor.saved_test_failed', { error: errText(e) })); onDone(); return }
-      onDone()
-    } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
-  }
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={t('monitor.add_channel') + ' · ' + t('monitor.kind_' + kind)}
-      footer={<><Button className="ml-auto" onClick={onClose}>{t('common.cancel')}</Button><Button variant="primary" disabled={busy} onClick={save}>{t('monitor.save_test')}</Button></>}>
-      <div className="space-y-3 px-4 py-3">
-        {err && <Notice tone="bad">{err}</Notice>}
-        <Notice>{t('monitor.how_' + kind)}</Notice>
-        <Field label={t('monitor.channel_name')}><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        {FIELDS[kind]?.map((f) => (
-          <Field key={f.key} label={t('monitor.f_' + f.key)}>
-            {f.area ? <Textarea rows={3} className="num" placeholder={f.ph} value={cfg[f.key] ?? ''} onChange={(e) => setCfg({ ...cfg, [f.key]: e.target.value })} />
-              : <Input className="num" type={f.secret ? 'password' : 'text'} autoComplete="off" placeholder={f.ph} value={cfg[f.key] ?? ''} onChange={(e) => setCfg({ ...cfg, [f.key]: e.target.value })} />}
-          </Field>
-        ))}
       </div>
     </Dialog>
   )

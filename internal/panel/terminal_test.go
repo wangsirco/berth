@@ -20,11 +20,11 @@ func TestTerminalPermissionsAndAudit(t *testing.T) {
 	if r.StatusCode != 409 || out["error"].(map[string]any)["code"] != "terminal.no_default_user" {
 		t.Fatalf("admin without default user: %d %v", r.StatusCode, out)
 	}
-	c.app.setSetting("terminal.default_user", "iwsheng")
+	c.app.setSetting("terminal.default_user", "alice")
 	if r, out := c.do("POST", "/api/v1/hosts/local/terminals", map[string]any{"target": "host"}); r.StatusCode != 200 || out["id"] != "pty_1" {
 		t.Fatalf("%d %v", r.StatusCode, out)
 	}
-	if !fa.called("POST /v1/pty user=iwsheng") {
+	if !fa.called("POST /v1/pty user=alice") {
 		t.Fatal("admin must not get root")
 	}
 	var risk string
@@ -37,8 +37,8 @@ func TestTerminalPermissionsAndAudit(t *testing.T) {
 func TestTerminalWebSocketRejectsForeignOrigin(t *testing.T) {
 	c := newTC(t)
 	c.withFakeAgent()
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	c.login("iwsheng", "correct horse 9")
+	c.mkUser("alice", "correct horse 9", "super")
+	c.login("alice", "correct horse 9")
 	c.do("POST", "/api/v1/hosts/local/terminals", map[string]any{"target": "host"})
 	req, _ := http.NewRequest("GET", c.srv.URL+"/api/v1/hosts/local/terminals/pty_1/ws", nil)
 	req.Header.Set("Connection", "Upgrade")

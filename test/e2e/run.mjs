@@ -458,11 +458,28 @@ await spec('monitor', async () => {
   await page.waitForFunction(async () => (await fetch('/api/v1/uptime').then((r) => r.json())).items.some((c) => c.up === true), { timeout: 40000, polling: 2000 })
   // a personal webhook channel, tested through the panel
   await click(text('我的通知'))
-  await waitText('在这个浏览器开启推送')
+  // every kind of channel is offered as a card, Telegram first
+  await page.waitForSelector('[data-add-channel=telegram]', { timeout: 10000 })
+  for (const k of ['webpush', 'serverchan', 'bark', 'gotify', 'discord']) assert(await page.$(`[data-add-channel=${k}]`), 'card ' + k)
   const ch = await post('/api/v1/me/channels', { name: 'e2e hook', config: { kind: 'webhook', url: 'https://127.0.0.1:1/' } })
   assert(ch.status === 200, 'channel: ' + ch.status)
   const test = await post(`/api/v1/me/channels/${ch.body.id}/test`, {})
   assert(test.status === 502, 'unreachable webhook should fail visibly: ' + test.status)
+  // what it is told, down to single items
+  await page.reload()
+  await click('[data-channel=webhook] [data-channel-settings]')
+  await click('[data-channel-prefs] [data-rule=disk_high]')
+  await page.waitForFunction(async () => (await fetch('/api/v1/me/channels').then((r) => r.json())).items.some((c) => (c.prefs?.off ?? []).includes('disk_high')), { timeout: 8000 })
+  // the channel's own log shows that settings change
+  await click('[data-channel=webhook] [data-channel-log] button')
+  await waitText('改了通知渠道', 10000)
+  await page.screenshot({ path: OUT + 'channels.png', fullPage: true })
+  // Telegram: the token, then the chat is found for you
+  await click('[data-add-channel=telegram]')
+  await page.waitForSelector('[data-tg-find]', { visible: true })
+  await page.screenshot({ path: OUT + 'channel-telegram.png' })
+  await page.keyboard.press('Escape')
+  await api(`/api/v1/me/channels/${ch.body.id}`, { method: 'DELETE', headers: { 'X-CSRF-Token': await csrf() } })
   const items = (await api('/api/v1/uptime')).body.items
   for (const c of items) await change('uptime.delete', { id: c.id })
 })
@@ -1100,6 +1117,14 @@ await spec('home', async () => {
   await page.goto(`${BASE}/local/overview`)
   await page.waitForSelector('[data-shortcut="files/etc"]', { timeout: 15000 })
   await click('[data-add-link]')
+  // the panel's pages are listed: one click adds one
+  await page.waitForSelector('[data-add-pages]', { visible: true })
+  await page.screenshot({ path: OUT + 'home-add-pages.png' })
+  await click('[data-add-page="backup"]')
+  await page.waitForSelector('[data-add-page="backup"][aria-pressed=true]')
+  await page.waitForSelector('[data-shortcut="backup"]', { timeout: 5000 })
+  // any other address from the section at the bottom
+  await click('[data-add-pages] ~ details > summary')
   await (await page.waitForSelector('[data-link-url]', { visible: true })).type('https://example.com')
   await (await page.waitForSelector('[data-link-title]')).type('Example')
   await click('[data-add-link-save]')
@@ -1107,6 +1132,7 @@ await spec('home', async () => {
   await sleep(1200)
   await page.reload()
   await page.waitForSelector('[data-shortcut="files/etc"]', { timeout: 15000 })
+  await page.waitForSelector('[data-shortcut="backup"]', { timeout: 15000 })
   await waitText('Example')
   assert(!(await page.$('[data-widget=server]')), 'still removed after reload')
   await page.screenshot({ path: OUT + 'home-shortcuts.png', fullPage: true })

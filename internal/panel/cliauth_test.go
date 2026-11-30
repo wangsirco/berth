@@ -9,7 +9,7 @@ import (
 
 func TestCLIDeviceFlow(t *testing.T) {
 	c := newTC(t)
-	c.mkUser("iwsheng", "correct horse 9", "super")
+	c.mkUser("alice", "correct horse 9", "super")
 	post := func(path string, body any) (int, map[string]any) {
 		b, _ := json.Marshal(body)
 		resp, err := c.srv.Client().Post(c.srv.URL+path, "application/json", bytes.NewReader(b))
@@ -26,7 +26,7 @@ func TestCLIDeviceFlow(t *testing.T) {
 	if code, _ := post("/api/v1/cli/token", map[string]string{"device_code": dc}); code != 202 {
 		t.Fatalf("should be pending, got %d", code)
 	}
-	c.login("iwsheng", "correct horse 9")
+	c.login("alice", "correct horse 9")
 	if r, _ := c.do("POST", "/api/v1/cli/approve", map[string]any{"code": uc, "allow": true}); r.StatusCode != 200 {
 		t.Fatalf("approve %d", r.StatusCode)
 	}

@@ -8,8 +8,8 @@ import (
 func TestContainerStopPreviewRunRevert(t *testing.T) {
 	c := newTC(t)
 	fa := c.withFakeAgent()
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	c.login("iwsheng", "correct horse 9")
+	c.mkUser("alice", "correct horse 9", "super")
+	c.login("alice", "correct horse 9")
 	_, out := c.do("POST", "/api/v1/hosts/local/changes/container.stop?plan=1", map[string]string{"name": "n8n"})
 	plan := out["plan"].(map[string]any)
 	if plan["risk"] != "medium" || out["equivalent"] != "berth container stop n8n" || plan["undoable"] != true {
@@ -33,8 +33,8 @@ func TestContainerStopPreviewRunRevert(t *testing.T) {
 func TestContainerRemoveListsImpact(t *testing.T) {
 	c := newTC(t)
 	c.withFakeAgent()
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	c.login("iwsheng", "correct horse 9")
+	c.mkUser("alice", "correct horse 9", "super")
+	c.login("alice", "correct horse 9")
 	_, out := c.do("POST", "/api/v1/hosts/local/changes/container.remove?plan=1", map[string]any{"name": "n8n"})
 	plan := out["plan"].(map[string]any)
 	var got []string
@@ -72,8 +72,8 @@ func TestContainersNeedPermission(t *testing.T) {
 func TestComposeUpdateUndoRestoresSecretEnv(t *testing.T) {
 	c := newTC(t)
 	fa := c.withFakeAgent()
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	c.login("iwsheng", "correct horse 9")
+	c.mkUser("alice", "correct horse 9", "super")
+	c.login("alice", "correct horse 9")
 	newCompose := "services:\n  n8n:\n    image: n8nio/n8n:2\n"
 	_, out := c.do("POST", "/api/v1/hosts/local/changes/compose.update", map[string]string{"name": "n8n", "compose": newCompose, "env": "N8N_KEY=new\n"})
 	if out["status"] != "done" {
@@ -103,8 +103,8 @@ func TestComposeUpdateUndoRestoresSecretEnv(t *testing.T) {
 func TestAdoptRecordsRelation(t *testing.T) {
 	c := newTC(t)
 	c.withFakeAgent()
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	c.login("iwsheng", "correct horse 9")
+	c.mkUser("alice", "correct horse 9", "super")
+	c.login("alice", "correct horse 9")
 	_, before := c.do("GET", "/api/v1/hosts/local/compose", nil)
 	if before["items"].([]any)[0].(map[string]any)["adopted"] != false {
 		t.Fatal("should start as discovered")

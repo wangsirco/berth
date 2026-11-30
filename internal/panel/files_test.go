@@ -89,8 +89,8 @@ func TestFileRootsAndSensitive(t *testing.T) {
 func TestFileWriteRevertRestoresAndSealsOldContent(t *testing.T) {
 	c := newTC(t)
 	base := c.withFileAgent()
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	c.login("iwsheng", "correct horse 9")
+	c.mkUser("alice", "correct horse 9", "super")
+	c.login("alice", "correct horse 9")
 	target := filepath.Join(base, "srv/berth/stacks/app.env")
 	os.WriteFile(target, []byte("SECRET=old\n"), 0o600)
 	_, out := c.do("POST", "/api/v1/hosts/local/changes/file.write", map[string]string{"path": "/srv/berth/stacks/app.env", "content": "SECRET=new\n"})
@@ -119,8 +119,8 @@ func TestFileWriteRevertRestoresAndSealsOldContent(t *testing.T) {
 func TestTrashUndo(t *testing.T) {
 	c := newTC(t)
 	base := c.withFileAgent()
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	c.login("iwsheng", "correct horse 9")
+	c.mkUser("alice", "correct horse 9", "super")
+	c.login("alice", "correct horse 9")
 	f := filepath.Join(base, "srv/berth/note.txt")
 	os.WriteFile(f, []byte("hi"), 0o644)
 	_, out := c.do("POST", "/api/v1/hosts/local/changes/file.trash", map[string]any{"paths": []string{"/srv/berth/note.txt"}})

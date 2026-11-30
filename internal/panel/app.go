@@ -84,6 +84,8 @@ func New(cfg Config, db *sql.DB, agents map[string]*agentproto.Client, web fs.FS
 		a.publishChange("change.done", c)
 		a.afterChange(c)
 		a.changeActivity(c)
+		go a.notifyChange(c)
+		a.botChangeDone(c)
 	}
 	a.wireApprovals()
 	a.pipe.Quota = a.checkQuota

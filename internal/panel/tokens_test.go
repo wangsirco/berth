@@ -19,7 +19,7 @@ func bearer(c *tc, tok, method, path string) *http.Response {
 
 func TestPATScopeAndRevoke(t *testing.T) {
 	c := newTC(t)
-	u := c.mkUser("iwsheng", "correct horse 9", "super")
+	u := c.mkUser("alice", "correct horse 9", "super")
 	tok, id := c.app.issueToken(u, tokenSpec{Kind: "pat", Name: "ci", Scopes: []string{"audit:read"}})
 	if !strings.HasPrefix(tok, "berth_pat_") {
 		t.Fatal(tok)
@@ -49,7 +49,7 @@ func TestTokenDiesWithDisabledUser(t *testing.T) {
 
 func TestExpiredAndIPAllow(t *testing.T) {
 	c := newTC(t)
-	u := c.mkUser("iwsheng", "correct horse 9", "super")
+	u := c.mkUser("alice", "correct horse 9", "super")
 	tok, _ := c.app.issueToken(u, tokenSpec{Kind: "pat", Name: "x", Scopes: []string{"audit:read"}, ExpiresAt: 1})
 	if r := bearer(c, tok, "GET", "/api/v1/changes"); r.StatusCode != 401 {
 		t.Fatalf("expired %d", r.StatusCode)
@@ -62,7 +62,7 @@ func TestExpiredAndIPAllow(t *testing.T) {
 
 func TestAgentTokenConfirmPolicy(t *testing.T) {
 	c := newTC(t)
-	u := c.mkUser("iwsheng", "correct horse 9", "super")
+	u := c.mkUser("alice", "correct horse 9", "super")
 	g := tokenGate{app: c.app}
 	actor := c.app.actorForToken(u, &tokenRow{Kind: "agt", DangerPolicy: "confirm"})
 	need, err := g.check(actor, "high")
@@ -81,7 +81,7 @@ func TestAgentTokenConfirmPolicy(t *testing.T) {
 
 func TestCannotRevokeOthersTokens(t *testing.T) {
 	c := newTC(t)
-	boss := c.mkUser("iwsheng", "correct horse 9", "super")
+	boss := c.mkUser("alice", "correct horse 9", "super")
 	c.mkUser("ops", "correct horse 9", "admin")
 	_, id := c.app.issueToken(boss, tokenSpec{Kind: "pat", Name: "boss", Scopes: []string{"audit:read"}})
 	c.login("ops", "correct horse 9")

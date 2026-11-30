@@ -60,9 +60,11 @@ var defaultRules = []alertRule{
 	{Key: "job_failed", Category: "system", Severity: "warn", Enabled: true},
 	{Key: "external_change", Category: "system", Severity: "info", Enabled: true},
 	{Key: "virus_found", Category: "security", Severity: "critical", Enabled: true},
+	{Key: "change_failed", Category: "changes", Severity: "warn", Enabled: true},
+	{Key: "change_done", Category: "changes", Severity: "info", Enabled: true}, // opt-in per channel
 }
 
-var alertCategories = []string{"resources", "containers", "hosts", "certs", "backups", "sites", "security", "approvals", "router", "dev", "system"}
+var alertCategories = []string{"resources", "containers", "hosts", "certs", "backups", "sites", "security", "approvals", "router", "dev", "system", "changes"}
 
 func (a *App) alertRules() []alertRule {
 	over := map[string]alertRule{}
@@ -553,8 +555,8 @@ func (a *App) notifyEvent(rule alertRule, ev alertEvent) {
 		a.db.Exec(`UPDATE alert_events SET notified=2 WHERE id=?`, ev.ID)
 		return
 	}
-	chans, err := a.channelsFor(ev.Category, ev.Host)
-	if err != nil || len(chans) == 0 {
+	chans := a.channelsForRule(rule, ev.Severity, ev.Host)
+	if len(chans) == 0 {
 		return
 	}
 	d := a.dispatcher()
@@ -562,6 +564,9 @@ func (a *App) notifyEvent(rule alertRule, ev alertEvent) {
 	for _, c := range chans {
 		title, body := a.eventText(ev, c.locale)
 		m := notify.Message{Title: title, Body: body, Severity: ev.Severity, Tag: ev.Key, URL: a.publicURL() + "/" + firstNonEmpty(ev.Host, "local") + "/monitor"}
+		if c.cfg.Kind == "telegram" && c.Prefs.control() && ev.State == "firing" {
+			m.Actions = a.alertActions(c, ev)
+		}
 		d.pending[c.id] = append(d.pending[c.id], outMsg{channel: c.id, cfg: c.cfg, msg: m, cat: ev.Category})
 	}
 	if !d.started {
@@ -580,6 +585,14 @@ func (a *App) flush(d *dispatcher) {
 	d.mu.Unlock()
 	v := a.vapid()
 	for id, msgs := range batch {
+		if msgs[0].cfg.Kind == "telegram" && len(msgs) > 1 { // each keeps its own buttons
+			for _, x := range msgs[1:] {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				notify.Send(ctx, x.cfg, v, x.msg)
+				cancel()
+			}
+			msgs = msgs[:1]
+		}
 		m := msgs[0].msg
 		if len(msgs) > 1 { // merged
 			var lines []string
@@ -616,21 +629,23 @@ func worst(msgs []outMsg) string {
 // ---- channels ----
 
 type notifyChannel struct {
-	ID         int64    `json:"id"`
-	UserID     int64    `json:"user_id"`
-	Kind       string   `json:"kind"`
-	Name       string   `json:"name"`
-	Categories []string `json:"categories"`
-	LastSent   int64    `json:"last_sent,omitempty"`
-	LastError  string   `json:"last_error,omitempty"`
-	Hint       string   `json:"hint,omitempty"`
+	ID         int64        `json:"id"`
+	UserID     int64        `json:"user_id"`
+	Kind       string       `json:"kind"`
+	Name       string       `json:"name"`
+	Categories []string     `json:"categories"`
+	LastSent   int64        `json:"last_sent,omitempty"`
+	LastError  string       `json:"last_error,omitempty"`
+	Hint       string       `json:"hint,omitempty"`
+	Prefs      channelPrefs `json:"prefs"`
+	Bot        string       `json:"bot,omitempty"` // Telegram: the bot's name
 	cfg        notify.Config
 	locale     string
 	id         int64
 }
 
 func (a *App) channelsFor(category, host string) ([]notifyChannel, error) {
-	rows, err := a.db.Query(`SELECT c.id, c.user_id, c.kind, c.cfg_enc, c.categories, u.locale FROM notify_channels c JOIN users u ON u.id = c.user_id WHERE u.disabled = 0`)
+	rows, err := a.db.Query(`SELECT c.id, c.user_id, c.kind, c.cfg_enc, c.categories, c.prefs, u.locale FROM notify_channels c JOIN users u ON u.id = c.user_id WHERE u.disabled = 0`)
 	if err != nil {
 		return nil, err
 	}
@@ -639,8 +654,10 @@ func (a *App) channelsFor(category, host string) ([]notifyChannel, error) {
 	for rows.Next() {
 		var c notifyChannel
 		var enc []byte
-		var cats string
-		rows.Scan(&c.id, &c.UserID, &c.Kind, &enc, &cats, &c.locale)
+		var cats, prefs string
+		rows.Scan(&c.id, &c.UserID, &c.Kind, &enc, &cats, &prefs, &c.locale)
+		json.Unmarshal([]byte(prefs), &c.Prefs)
+		c.ID = c.id
 		json.Unmarshal([]byte(cats), &c.Categories)
 		if category != "shares" && !contains(c.Categories, category) { // a share link asks for its own notes
 			continue
@@ -724,7 +741,7 @@ func channelHint(c notify.Config) string {
 		}
 		h, _, _ := strings.Cut(host, "/")
 		return h
-	case "bark", "ntfy", "webhook":
+	case "bark", "ntfy", "webhook", "gotify", "discord":
 		host := c.URL
 		if i := strings.Index(host, "://"); i >= 0 {
 			host = host[i+3:]
@@ -736,7 +753,7 @@ func channelHint(c notify.Config) string {
 }
 
 func (a *App) myChannels(uid int64) []notifyChannel {
-	rows, err := a.db.Query(`SELECT id, user_id, kind, name, cfg_enc, categories, last_sent, last_error FROM notify_channels WHERE user_id=? ORDER BY id`, uid)
+	rows, err := a.db.Query(`SELECT id, user_id, kind, name, cfg_enc, categories, prefs, last_sent, last_error FROM notify_channels WHERE user_id=? ORDER BY id`, uid)
 	if err != nil {
 		return nil
 	}
@@ -745,13 +762,17 @@ func (a *App) myChannels(uid int64) []notifyChannel {
 	for rows.Next() {
 		var c notifyChannel
 		var enc []byte
-		var cats string
-		rows.Scan(&c.ID, &c.UserID, &c.Kind, &c.Name, &enc, &cats, &c.LastSent, &c.LastError)
+		var cats, prefs string
+		rows.Scan(&c.ID, &c.UserID, &c.Kind, &c.Name, &enc, &cats, &prefs, &c.LastSent, &c.LastError)
 		json.Unmarshal([]byte(cats), &c.Categories)
+		json.Unmarshal([]byte(prefs), &c.Prefs)
 		if plain, err := a.open(enc); err == nil {
 			var cfg notify.Config
 			json.Unmarshal(plain, &cfg)
 			c.Hint = channelHint(cfg)
+			if cfg.Kind == "telegram" {
+				c.Bot = a.botName(cfg.BotToken)
+			}
 		}
 		out = append(out, c)
 	}
@@ -796,6 +817,14 @@ func validChannel(c notify.Config) error {
 		if !strings.HasPrefix(c.URL, "https://") && !strings.HasPrefix(c.URL, "http://") {
 			return errs.New(400, "notify.bad_channel")
 		}
+	case "gotify":
+		if (!strings.HasPrefix(c.URL, "https://") && !strings.HasPrefix(c.URL, "http://")) || c.Token == "" {
+			return errs.New(400, "notify.bad_channel")
+		}
+	case "discord":
+		if !strings.HasPrefix(c.URL, "https://discord.com/api/webhooks/") && !strings.HasPrefix(c.URL, "https://discordapp.com/api/webhooks/") {
+			return errs.New(400, "notify.bad_channel")
+		}
 	default:
 		return errs.New(400, "notify.bad_channel")
 	}
@@ -808,12 +837,20 @@ func init() {
 	routeHooks = append(routeHooks, func(a *App, mux *http.ServeMux) {
 		mux.HandleFunc("GET /api/v1/alerts", a.authed("", a.handleAlerts))
 		mux.HandleFunc("GET /api/v1/me/channels", a.authed("", func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, 200, map[string]any{"items": a.myChannels(currentUser(r).ID), "categories": alertCategories, "vapid": a.vapid().Public})
+			writeJSON(w, 200, map[string]any{"items": a.myChannels(currentUser(r).ID), "categories": alertCategories, "rules": a.rulesByCategory(),
+				"opt_in": optInRules, "vapid": a.vapid().Public})
 		}))
 		mux.HandleFunc("POST /api/v1/me/channels", a.authed("", a.handleChannelSave))
 		mux.HandleFunc("DELETE /api/v1/me/channels/{id}", a.authed("", func(w http.ResponseWriter, r *http.Request) {
 			id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-			a.db.Exec(`DELETE FROM notify_channels WHERE id=? AND user_id=?`, id, currentUser(r).ID)
+			var name, kind string
+			a.db.QueryRow(`SELECT name, kind FROM notify_channels WHERE id=? AND user_id=?`, id, currentUser(r).ID).Scan(&name, &kind)
+			if res, _ := a.db.Exec(`DELETE FROM notify_channels WHERE id=? AND user_id=?`, id, currentUser(r).ID); res != nil {
+				if n, _ := res.RowsAffected(); n > 0 {
+					a.pipe.Record(currentActor(r), "local", "notify.channel_remove", map[string]any{"channel": id, "name": name, "kind": kind},
+						change.Plan{Summary: "plan.notify.channel_remove", SummaryP: map[string]any{"name": name, "kind": kind}, Risk: change.RiskLow})
+				}
+			}
 			writeJSON(w, 200, map[string]bool{"ok": true})
 		}))
 		mux.HandleFunc("POST /api/v1/me/channels/{id}/test", a.authed("", a.handleChannelTest))
@@ -882,6 +919,7 @@ func (a *App) handleChannelSave(w http.ResponseWriter, r *http.Request) {
 		Name       string        `json:"name"`
 		Categories []string      `json:"categories"`
 		Config     notify.Config `json:"config"`
+		Prefs      *channelPrefs `json:"prefs"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		a.fail(w, r, err)
@@ -895,9 +933,20 @@ func (a *App) handleChannelSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if in.ID != 0 && in.Config.Kind == "" { // only names/categories changed
+	if in.Prefs != nil && !validPrefs(*in.Prefs) {
+		a.fail(w, r, errs.New(400, "notify.bad_prefs"))
+		return
+	}
+	if in.ID != 0 && in.Config.Kind == "" { // only name, categories or preferences changed
 		cats, _ := json.Marshal(in.Categories)
-		a.db.Exec(`UPDATE notify_channels SET name=?, categories=? WHERE id=? AND user_id=?`, in.Name, string(cats), in.ID, u.ID)
+		res, _ := a.db.Exec(`UPDATE notify_channels SET name=?, categories=? WHERE id=? AND user_id=?`, in.Name, string(cats), in.ID, u.ID)
+		if n, _ := res.RowsAffected(); n > 0 {
+			if in.Prefs != nil {
+				a.saveChannelPrefs(in.ID, *in.Prefs)
+				a.wakeTelegram()
+			}
+			a.recordChannel(currentActor(r), in.ID, "plan.notify.channel_set", map[string]any{"name": in.Name})
+		}
 		writeJSON(w, 200, map[string]int64{"id": in.ID})
 		return
 	}
@@ -949,7 +998,11 @@ func (a *App) handleChannelSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := res.LastInsertId()
-	_, _ = a.pipe.Record(currentActor(r), "local", "notify.channel_add", map[string]any{"kind": in.Config.Kind, "name": name}, change.Plan{
+	if in.Prefs != nil {
+		a.saveChannelPrefs(id, *in.Prefs)
+	}
+	a.wakeTelegram()
+	_, _ = a.pipe.Record(currentActor(r), "local", "notify.channel_add", map[string]any{"kind": in.Config.Kind, "name": name, "channel": id}, change.Plan{
 		Summary: "plan.notify.channel_add", SummaryP: map[string]any{"kind": in.Config.Kind, "name": name}, Risk: change.RiskLow})
 	writeJSON(w, 200, map[string]int64{"id": id})
 }

@@ -26,7 +26,7 @@ func mcpCall(c *tc, tok, method string, params any) map[string]any {
 func TestMCPListAndCallRestart(t *testing.T) {
 	c := newTC(t)
 	fa := c.withFakeAgent() // 来自 containers_test.go 的辅助：返回记录调用的假 agent
-	u := c.mkUser("iwsheng", "correct horse 9", "super")
+	u := c.mkUser("alice", "correct horse 9", "super")
 	tok, _ := c.app.issueToken(u, tokenSpec{Kind: "agt", Name: "claude", Scopes: []string{"containers:read", "containers:write"}, DangerPolicy: "confirm"})
 
 	init := mcpCall(c, tok, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "1"}})
@@ -48,7 +48,7 @@ func TestMCPListAndCallRestart(t *testing.T) {
 	if !fa.called("POST /v1/docker/containers/abc123def456/restart") {
 		t.Fatal("agent not called")
 	}
-	_, out := c.loginAndGet("iwsheng", "correct horse 9", "/api/v1/changes")
+	_, out := c.loginAndGet("alice", "correct horse 9", "/api/v1/changes")
 	first := out["items"].([]any)[0].(map[string]any)
 	actor := first["actor"].(map[string]any)
 	if first["kind"] != "container.restart" || actor["via"] != "mcp" || actor["name"] != "claude" {
@@ -59,7 +59,7 @@ func TestMCPListAndCallRestart(t *testing.T) {
 func TestMCPDestructiveNeedsConfirm(t *testing.T) {
 	c := newTC(t)
 	fa := c.withFakeAgent()
-	u := c.mkUser("iwsheng", "correct horse 9", "super")
+	u := c.mkUser("alice", "correct horse 9", "super")
 	tok, _ := c.app.issueToken(u, tokenSpec{Kind: "agt", Name: "claude", Scopes: []string{"containers:write", "containers:read"}, DangerPolicy: "confirm"})
 	res := mcpCall(c, tok, "tools/call", map[string]any{"name": "container_remove", "arguments": map[string]any{"name": "n8n"}})
 	sc := res["result"].(map[string]any)["structuredContent"].(map[string]any)
@@ -70,7 +70,7 @@ func TestMCPDestructiveNeedsConfirm(t *testing.T) {
 
 func TestMCPRejectsPAT(t *testing.T) {
 	c := newTC(t)
-	u := c.mkUser("iwsheng", "correct horse 9", "super")
+	u := c.mkUser("alice", "correct horse 9", "super")
 	tok, _ := c.app.issueToken(u, tokenSpec{Kind: "pat", Name: "x", Scopes: []string{"containers:read"}})
 	out := mcpCall(c, tok, "tools/list", map[string]any{})
 	if out["error"] == nil {

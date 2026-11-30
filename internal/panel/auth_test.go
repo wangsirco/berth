@@ -4,13 +4,13 @@ import "testing"
 
 func TestLoginMeLogout(t *testing.T) {
 	c := newTC(t)
-	c.mkUser("iwsheng", "correct horse 9", "super")
+	c.mkUser("alice", "correct horse 9", "super")
 	if r, _ := c.do("GET", "/api/v1/me", nil); r.StatusCode != 401 {
 		t.Fatalf("anon me = %d", r.StatusCode)
 	}
-	c.login("iwsheng", "correct horse 9")
+	c.login("alice", "correct horse 9")
 	r, me := c.do("GET", "/api/v1/me", nil)
-	if r.StatusCode != 200 || me["username"] != "iwsheng" {
+	if r.StatusCode != 200 || me["username"] != "alice" {
 		t.Fatalf("%d %v", r.StatusCode, me)
 	}
 	if r, _ := c.do("POST", "/api/v1/auth/logout", nil); r.StatusCode != 200 {
@@ -23,8 +23,8 @@ func TestLoginMeLogout(t *testing.T) {
 
 func TestCSRFRequired(t *testing.T) {
 	c := newTC(t)
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	c.login("iwsheng", "correct horse 9")
+	c.mkUser("alice", "correct horse 9", "super")
+	c.login("alice", "correct horse 9")
 	c.csrf = ""
 	if r, _ := c.do("POST", "/api/v1/auth/logout", nil); r.StatusCode != 403 {
 		t.Fatalf("want 403, got %d", r.StatusCode)
@@ -33,11 +33,11 @@ func TestCSRFRequired(t *testing.T) {
 
 func TestLoginRateLimit(t *testing.T) {
 	c := newTC(t)
-	c.mkUser("iwsheng", "correct horse 9", "super")
+	c.mkUser("alice", "correct horse 9", "super")
 	for i := 0; i < 10; i++ {
-		c.do("POST", "/api/v1/auth/login", map[string]string{"username": "iwsheng", "password": "wrong"})
+		c.do("POST", "/api/v1/auth/login", map[string]string{"username": "alice", "password": "wrong"})
 	}
-	r, out := c.do("POST", "/api/v1/auth/login", map[string]string{"username": "iwsheng", "password": "correct horse 9"})
+	r, out := c.do("POST", "/api/v1/auth/login", map[string]string{"username": "alice", "password": "correct horse 9"})
 	if r.StatusCode != 429 {
 		t.Fatalf("want 429, got %d %v", r.StatusCode, out)
 	}
@@ -48,8 +48,8 @@ func TestLoginRateLimit(t *testing.T) {
 
 func TestErrorTranslated(t *testing.T) {
 	c := newTC(t)
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	_, out := c.do("POST", "/api/v1/auth/login", map[string]string{"username": "iwsheng", "password": "x"})
+	c.mkUser("alice", "correct horse 9", "super")
+	_, out := c.do("POST", "/api/v1/auth/login", map[string]string{"username": "alice", "password": "x"})
 	msg := out["error"].(map[string]any)["message"].(string)
 	if msg == "" || msg == "auth.bad_credentials" {
 		t.Fatalf("not translated: %q", msg)

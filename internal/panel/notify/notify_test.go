@@ -74,3 +74,28 @@ func TestWebPushEncrypts(t *testing.T) {
 		t.Fatal("public key encoding")
 	}
 }
+
+func TestGotifyDiscord(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, r.URL.Path+" "+r.Header.Get("X-Gotify-Key")+" "+string(b))
+	}))
+	defer srv.Close()
+	m := Message{Title: "备份失败", Body: "nightly", URL: "https://p/backup", Severity: "critical"}
+	if err := Send(context.Background(), Config{Kind: "gotify", URL: srv.URL + "/", Token: "AppTok"}, VAPID{}, m); err != nil {
+		t.Fatal(err)
+	}
+	if err := Send(context.Background(), Config{Kind: "discord", URL: srv.URL + "/api/webhooks/1/x"}, VAPID{}, m); err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(got, "\n")
+	for _, want := range []string{`/message AppTok`, `"priority":8`, `"title":"备份失败"`, `/api/webhooks/1/x`, `"embeds":[`, `"color":13706287`} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %s in\n%s", want, all)
+		}
+	}
+	if k := Keyboard([]Action{{Title: "a"}, {Title: "b"}, {Title: "c"}, {Title: "d"}, {Title: "e", Row: 1}}); len(k) != 3 || len(k[0]) != 3 {
+		t.Errorf("keyboard rows: %v", k)
+	}
+}

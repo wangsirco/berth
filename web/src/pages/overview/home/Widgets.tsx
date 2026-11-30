@@ -1,10 +1,11 @@
-import { Activity, ArrowDown, ArrowUp, CircleCheck, ExternalLink, Plus, ShieldAlert, Star, X } from 'lucide-react'
+import { Activity, ArrowDown, ArrowUp, Check, CircleCheck, ExternalLink, Plus, ShieldAlert, Star, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { RingMeter } from '@/components/charts/Ring'
 import { Spark } from '@/components/charts/Spark'
 import { starLabel } from '@/components/shell/PageTitle'
-import { ICONS } from '@/components/shell/Sidebar'
+import { ICONS, SIDE } from '@/components/shell/Sidebar'
+import { navGroups } from '@/components/shell/nav'
 import { hostPath, useHost } from '@/components/shell/host'
 import { useChange } from '@/components/change/ChangeDialog'
 import { Button } from '@/components/ui/Button'
@@ -13,7 +14,7 @@ import { Field, Input } from '@/components/ui/Field'
 import { cx } from '@/components/ui/cx'
 import { can, useAuth } from '@/lib/auth'
 import { bytes, rate } from '@/lib/format'
-import { setHomeLayout, type HomeLayout, type Size } from '@/lib/home'
+import { setHomeLayout, toggleStar, type HomeLayout, type Size } from '@/lib/home'
 import { useApi, useInterval } from '@/lib/hooks'
 import { useT } from '@/lib/i18n'
 import type { Host } from '@/lib/types'
@@ -81,31 +82,68 @@ export function Shortcuts({ layout, editing }: { layout: HomeLayout; editing: bo
           <span className="text-[12.5px]">{t('home.add_link')}</span>
         </button>
       </div>
-      {add && <AddLink onClose={() => setAdd(false)} />}
+      {add && <AddLink onClose={() => setAdd(false)} stars={layout.stars.map((s) => s.path)} />}
     </WCard>
   )
 }
 
-function AddLink({ onClose }: { onClose: () => void }) {
+// AddLink: pick panel pages from a list (grouped like the sidebar, one click adds or removes
+// one), or, at the bottom, any web address or panel path.
+function AddLink({ onClose, stars }: { onClose: () => void; stars: string[] }) {
   const t = useT()
+  const { user } = useAuth()
+  const [q, setQ] = useState('')
   const [title, setTitle] = useState('')
   const [url, setUrl] = useState('')
   const u = url.trim()
   const ok = /^https?:\/\/[^\s]+$/.test(u) || /^\/[^\s]*$/.test(u)
+  const name = (key: string) => t((SIDE.has(key) ? 'side.' : 'nav.') + key)
+  const qq = q.trim().toLowerCase()
+  const groups = navGroups((perm) => !perm || can(user, perm))
+    .map((g) => ({ ...g, items: g.items.filter((i) => i.key !== 'overview' && (!qq || name(i.key).toLowerCase().includes(qq) || i.path.includes(qq))) }))
+    .filter((g) => g.items.length > 0)
   const save = () => {
     if (!ok) return
     setHomeLayout((l) => ({ ...l, links: [...l.links, { id: Math.random().toString(36).slice(2, 10), title: title.trim(), url: u }] }))
     onClose()
   }
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={t('home.add_link')}
-      footer={<><Button onClick={onClose}>{t('common.cancel')}</Button><Button variant="primary" disabled={!ok} onClick={save} data-add-link-save>{t('home.add_link')}</Button></>}>
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save() }}>
-        <Field label={t('home.link_url')} hint={u && !ok ? <span className="text-bad">{t('home.link_bad')}</span> : t('home.link_url_hint')}>
-          <Input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… / /local/files/srv" data-link-url />
-        </Field>
-        <Field label={t('home.link_title')}><Input value={title} onChange={(e) => setTitle(e.target.value)} data-link-title /></Field>
-      </form>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t('home.add_link')} footer={<Button className="ml-auto" variant="primary" onClick={onClose}>{t('common.done')}</Button>}>
+      <div className="space-y-3 px-4 py-3">
+        <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('home.add_search')} data-add-search />
+        <div className="max-h-[46vh] space-y-3 overflow-y-auto pr-1" data-add-pages>
+          {groups.map((g) => (
+            <div key={g.key}>
+              {g.key !== 'home' && <div className="mb-1 text-[11.5px] tracking-wide text-mute">{t('navgrp.' + g.key)}</div>}
+              <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+                {g.items.map((i) => {
+                  const on = stars.includes(i.path)
+                  const Icon = ICONS[i.key] ?? Activity
+                  return (
+                    <button key={i.path} type="button" onClick={() => toggleStar(i.path)} aria-pressed={on} data-add-page={i.path}
+                      className={cx('flex items-center gap-2 rounded-[var(--radius-box)] border px-2.5 py-1.5 text-left text-[13px]', on ? 'border-acc bg-tint' : 'border-line hover:bg-soft')}>
+                      <Icon className={cx('size-4 shrink-0', on ? 'text-acc' : 'text-mute')} />
+                      <span className="min-w-0 flex-1 truncate">{name(i.key)}</span>
+                      {on ? <Check className="size-3.5 shrink-0 text-acc" /> : <Plus className="size-3.5 shrink-0 text-mute" />}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+          {groups.length === 0 && <p className="text-[13px] text-mute">{t('home.add_none')}</p>}
+        </div>
+        <details className="rounded-[var(--radius-box)] border border-line" open={qq !== '' && groups.length === 0}>
+          <summary className="cursor-pointer px-3 py-2 text-[13px] font-medium">{t('home.add_url')}</summary>
+          <form className="space-y-3 border-t border-line px-3 py-3" onSubmit={(e) => { e.preventDefault(); save() }}>
+            <Field label={t('home.link_url')} hint={u && !ok ? <span className="text-bad">{t('home.link_bad')}</span> : t('home.link_url_hint')}>
+              <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… / /local/files/srv" data-link-url />
+            </Field>
+            <Field label={t('home.link_title')}><Input value={title} onChange={(e) => setTitle(e.target.value)} data-link-title /></Field>
+            <Button type="submit" size="sm" variant="primary" disabled={!ok} data-add-link-save>{t('home.add_link')}</Button>
+          </form>
+        </details>
+      </div>
     </Dialog>
   )
 }

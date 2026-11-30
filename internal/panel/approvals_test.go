@@ -87,11 +87,11 @@ func TestApprovalPolicyAndTelegram(t *testing.T) {
 	mu.Lock()
 	press = "ap:" + ch.ID + ":y:" + a.approvalToken(ch.ID, "y")
 	mu.Unlock()
-	cbs, _, err := notify.TelegramUpdates(testRequest().Context(), "T", 0)
-	if err != nil || len(cbs) != 1 {
-		t.Fatalf("updates: %v %v", err, cbs)
+	ups, _, err := notify.TelegramPoll(testRequest().Context(), "T", 0)
+	if err != nil || len(ups) != 1 || ups[0].Callback == nil {
+		t.Fatalf("updates: %v %v", err, ups)
 	}
-	a.telegramDecision(testRequest().Context(), chans[0], boss, cbs[0])
+	a.telegramDecision(testRequest().Context(), chans[0], boss, *ups[0].Callback)
 	got, _ := a.pipe.Get(ch.ID)
 	if got.Status != "done" || !strings.Contains(got.Log, "confirmed by boss (telegram)") {
 		t.Fatalf("not approved: %s %q", got.Status, got.Log)

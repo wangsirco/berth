@@ -8,8 +8,8 @@ import (
 
 func TestInviteFlow(t *testing.T) {
 	c := newTC(t)
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	c.login("iwsheng", "correct horse 9")
+	c.mkUser("alice", "correct horse 9", "super")
+	c.login("alice", "correct horse 9")
 	if r, _ := c.do("POST", "/api/v1/invites", map[string]any{"preset": "custom", "role": "super"}); r.StatusCode != 400 {
 		t.Fatal("a super admin cannot be invited")
 	}

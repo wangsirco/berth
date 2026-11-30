@@ -372,4 +372,8 @@ var migrations = []string{
 	 UPDATE alert_events SET count = (SELECT COUNT(*) FROM alert_events e2 WHERE e2.key = alert_events.key AND e2.id <= alert_events.id),
 		last_at = started WHERE id IN (SELECT MAX(id) FROM alert_events GROUP BY key);
 	 DELETE FROM alert_events WHERE state = 'resolved' AND id NOT IN (SELECT MAX(id) FROM alert_events GROUP BY key)`,
+	// v58: 每个通知渠道自己的偏好：只收哪些通知（逐条）、最低级别、免打扰时段、暂停到何时，
+	// Telegram 渠道是否允许在机器人里操作
+	`ALTER TABLE notify_channels ADD COLUMN prefs TEXT NOT NULL DEFAULT '{}';
+	 UPDATE notify_channels SET categories = json_insert(categories, '$[#]', 'changes') WHERE json_valid(categories) AND categories NOT LIKE '%"changes"%'`,
 }

@@ -51,7 +51,7 @@ func newP(t *testing.T, g Gate) *Pipeline {
 	return NewPipeline(db, g)
 }
 
-var me = Actor{Type: "user", ID: "1", Name: "iwsheng", Via: "ui", IP: "10.0.2.5"}
+var me = Actor{Type: "user", ID: "1", Name: "alice", Via: "ui", IP: "10.0.2.5"}
 
 func TestPreviewDoesNotApply(t *testing.T) {
 	p := newP(t, allow{})
@@ -74,7 +74,7 @@ func TestRunRecordsAndReverts(t *testing.T) {
 		t.Fatalf("%v %+v", err, c)
 	}
 	got, _ := p.Get(c.ID)
-	if got.Undo == nil || got.Log == "" || got.Actor.Name != "iwsheng" {
+	if got.Undo == nil || got.Log == "" || got.Actor.Name != "alice" {
 		t.Fatalf("not recorded: %+v", got)
 	}
 	r, err := p.Revert(context.Background(), me, c.ID)

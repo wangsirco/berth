@@ -58,6 +58,9 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		out["user"] = u
 	} else {
 		out["methods"] = a.secondStepMethods(r, u)
+		// say why, and where this account's Passkeys are, so the page can explain itself
+		out["passkey_names"] = a.passkeyNames(u.ID)
+		out["reason"] = map[bool]string{true: "exposed", false: "account"}[u.LoginMode == LoginPassword]
 	}
 	writeJSON(w, 200, out)
 }

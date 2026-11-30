@@ -27,8 +27,8 @@ func init() {
 
 func TestHeavyKindRunsInQueueAndStreams(t *testing.T) {
 	c := newTC(t)
-	c.mkUser("iwsheng", "correct horse 9", "super")
-	c.login("iwsheng", "correct horse 9")
+	c.mkUser("alice", "correct horse 9", "super")
+	c.login("alice", "correct horse 9")
 
 	req, _ := http.NewRequest("GET", c.srv.URL+"/api/v1/events", nil)
 	resp, err := c.hc.Do(req)

@@ -7,7 +7,7 @@ import { ThemeProvider } from '@/lib/theme'
 vi.mock('@/lib/useEvents', () => ({ useEvents: () => {} }))
 vi.mock('@/lib/auth', async (orig) => ({
   ...(await orig<typeof import('@/lib/auth')>()),
-  useAuth: () => ({ user: { id: 1, username: 'iwsheng', display_name: 'W', role: 'super', perms: [], scope: {}, disabled: false }, loading: false }),
+  useAuth: () => ({ user: { id: 1, username: 'alice', display_name: 'W', role: 'super', perms: [], scope: {}, disabled: false }, loading: false }),
 }))
 vi.mock('@/lib/api', async (orig) => ({
   ...(await orig<typeof import('@/lib/api')>()),

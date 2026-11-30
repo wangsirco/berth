@@ -16,7 +16,6 @@ import (
 	"log"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/wangsirco/berth/internal/change"
@@ -100,7 +99,6 @@ func init() {
 	} {
 		settingDefs[k] = settingDef{validate: v}
 	}
-	startHooks = append(startHooks, func(a *App, ctx context.Context) { go a.approvalLoop(ctx) })
 }
 
 // wireApprovals is called from New.
@@ -232,64 +230,6 @@ func (a *App) expireApprovals() int {
 	return n
 }
 
-func (a *App) approvalLoop(ctx context.Context) {
-	tick := time.NewTicker(time.Minute)
-	defer tick.Stop()
-	offsets := map[string]int64{}
-	var mu sync.Mutex
-	polling := map[string]bool{}
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		case <-tgWake:
-		}
-		if a.expireApprovals() == 0 {
-			continue
-		}
-		// listen for button presses on the super administrators' Telegram bots
-		chans, _ := a.channelsFor("approvals", "local")
-		sup := a.supers()
-		for _, ch := range chans {
-			if ch.cfg.Kind != "telegram" || sup[ch.UserID] == nil {
-				continue
-			}
-			tok := ch.cfg.BotToken
-			mu.Lock()
-			busy := polling[tok]
-			polling[tok] = true
-			mu.Unlock()
-			if busy {
-				continue
-			}
-			go func(ch notifyChannel, owner *User) {
-				defer func() { mu.Lock(); delete(polling, ch.cfg.BotToken); mu.Unlock() }()
-				for i := 0; i < 20; i++ { // ~8 minutes, then the next tick decides again
-					mu.Lock()
-					off := offsets[ch.cfg.BotToken]
-					mu.Unlock()
-					cbs, next, err := notify.TelegramUpdates(ctx, ch.cfg.BotToken, off)
-					if err != nil {
-						return
-					}
-					mu.Lock()
-					offsets[ch.cfg.BotToken] = next
-					mu.Unlock()
-					for _, cb := range cbs {
-						a.telegramDecision(ctx, ch, owner, cb)
-					}
-					var n int
-					a.db.QueryRow(`SELECT COUNT(*) FROM changes WHERE status='pending_approval'`).Scan(&n)
-					if n == 0 {
-						return
-					}
-				}
-			}(ch, sup[ch.UserID])
-		}
-	}
-}
-
 func (a *App) telegramDecision(ctx context.Context, ch notifyChannel, owner *User, cb notify.Callback) {
 	f := strings.Split(cb.Data, ":")
 	tok := ch.cfg.BotToken
@@ -297,7 +237,7 @@ func (a *App) telegramDecision(ctx context.Context, ch notifyChannel, owner *Use
 		notify.TelegramAnswer(ctx, tok, cb.ID, "✗")
 		return
 	}
-	by := change.Actor{Type: "user", ID: strconv.FormatInt(owner.ID, 10), Name: owner.Username, Via: "telegram"}
+	by := change.Actor{Type: "user", ID: strconv.FormatInt(owner.ID, 10), Name: owner.Username, Via: "telegram", IP: channelTag(ch.id)}
 	var c *change.Change
 	var err error
 	if f[2] == "y" {
@@ -312,6 +252,10 @@ func (a *App) telegramDecision(ctx context.Context, ch notifyChannel, owner *Use
 	}
 	verdict := T(loc, map[bool]string{true: "notify.approved_by", false: "notify.rejected_by"}[f[2] == "y"], map[string]any{"who": owner.Username})
 	notify.TelegramAnswer(ctx, tok, cb.ID, verdict)
+	if c != nil { // the channel's own log shows the decision, with what it was about
+		a.recordChannel(by, ch.id, map[bool]string{true: "plan.notify.approved", false: "plan.notify.rejected"}[f[2] == "y"],
+			map[string]any{"kind": T(loc, "kind."+c.Kind, nil), "summary": T(loc, c.Plan.Summary, c.Plan.SummaryP), "risk_of": string(c.Plan.Risk), "change": c.ID})
+	}
 	notify.TelegramDone(ctx, tok, cb.ChatID, cb.MessageID, cb.Text+"\n\n"+verdict)
 	if f[2] == "y" {
 		a.notifyRequester(c)

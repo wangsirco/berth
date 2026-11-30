@@ -128,6 +128,9 @@ export function LoginModeCard() {
   const reauth = useReauth()
   const { user, refresh } = useAuth()
   const [err, setErr] = useState('')
+  const pk = useApi<{ items: { rp_id: string }[] }>('/api/v1/me/passkeys')
+  const hasTotp = (user as unknown as { has_totp?: boolean })?.has_totp
+  const names = [...new Set((pk.data?.items ?? []).map((x) => x.rp_id))]
   const set = async (mode: string) => {
     setErr('')
     try { await reauth(() => put('/api/v1/me/login-mode', { mode })); await refresh() } catch (e) { setErr(msg(e)) }
@@ -136,6 +139,14 @@ export function LoginModeCard() {
     <Box title={t('mode.title')}>
       <div className="space-y-2 p-3.5 text-[13px]">
         {err && <Notice tone="bad">{err}</Notice>}
+        <div className="rounded-[var(--radius-box)] bg-soft px-3 py-2" data-factors>
+          <b className="font-semibold">{t('mode.factors')}</b>
+          <ul className="mt-1 space-y-0.5 text-mute">
+            <li>{hasTotp ? '✓ ' + t('mode.f_totp_on') : '✗ ' + t('mode.f_totp_off')}</li>
+            <li>{names.length ? '✓ ' + t('mode.f_pk_on', { n: pk.data!.items.length, names: names.join('、') }) : '✗ ' + t('mode.f_pk_off')}</li>
+          </ul>
+          {!hasTotp && names.length > 0 && <p className="mt-1 text-[12px] text-mute">{t('mode.f_tip')}</p>}
+        </div>
         {(['password', 'password_2fa', 'passkey_only'] as const).map((m) => (
           <label key={m} className="flex cursor-pointer gap-2">
             <input type="radio" name="mode" checked={user?.login_mode === m} onChange={() => void set(m)} className="mt-1" />

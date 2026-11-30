@@ -277,7 +277,7 @@ func Mkdir(root, p string) error {
 }
 
 // parentOwner: the agent runs as root, so new files take the owner of their directory
-// instead of becoming root's (a file made in /home/iwsheng stays usable by iwsheng).
+// instead of becoming root's (a file made in /home/alice stays usable by alice).
 func parentOwner(p string) (int, int) {
 	fi, err := os.Stat(filepath.Dir(p))
 	if err != nil {
