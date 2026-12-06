@@ -16,14 +16,29 @@ import { RiskBadge } from './RiskBadge'
 // url: a special endpoint that turns form input into the change (e.g. hashing a password
 // before it becomes a user.create change); it must accept ?plan=1 like the generic one.
 // typeToConfirm: make the person type this word even when the change is not destructive (root plugins, restoring the panel)
-type RunOpts = { host?: string; onDone?: (c: Change) => void; onStart?: (c: Change) => void /* accepted: running or done (the form that asked can close) */; confirmName?: string; typeToConfirm?: string; url?: string }
+// confirmed: the page asked the person already (its own dialog), so no preview on top
+type RunOpts = { confirmed?: boolean; host?: string; onDone?: (c: Change) => void; onStart?: (c: Change) => void /* accepted: running or done (the form that asked can close) */; confirmName?: string; typeToConfirm?: string; url?: string }
 type State = { kind: string; params: unknown; opts: RunOpts; plan?: Change; error?: string; detail?: string; busy: boolean; result?: Change; seq: number; show: boolean }
 type Toast = { key: number; text: string; change?: Change; undone?: boolean; bad?: boolean }
 
-// quick mode: low-risk changes that can be undone run without the preview dialog; a toast
-// says it is done and offers to undo. Turned off in the account page (berth.quick=0).
-export const quickMode = () => localStorage.getItem('berth.quick') !== '0'
-const quickOK = (c: Change, o: RunOpts) => quickMode() && c.plan.risk === 'low' && c.plan.undoable && !o.confirmName && !o.typeToConfirm && !(c.plan.files?.length)
+// How often a change is shown for a look before it runs, set for the whole panel in
+// Settings (ui.confirm):
+//   strict   — every change opens the preview first
+//   standard — only high-risk and destructive changes; the rest run and say so in a toast
+//              (with undo when they can be undone)
+//   relaxed  — only destructive ones (deleting data, which needs the name typed)
+// Every change is recorded in the audit log either way.
+export type ConfirmLevel = 'strict' | 'standard' | 'relaxed'
+let level: ConfirmLevel = 'standard'
+export const setConfirmLevel = (l?: string) => { level = l === 'strict' || l === 'relaxed' ? l : 'standard' }
+export const confirmLevel = () => level
+const needsLook = (c: Change, o: RunOpts) => {
+  if (o.typeToConfirm || c.plan.risk === 'destructive') return true
+  if (o.confirmed) return false
+  if (level === 'strict') return true
+  if (level === 'standard') return c.plan.risk === 'high'
+  return false
+}
 
 const Ctx = createContext<{ run: (kind: string, params: unknown, opts?: RunOpts) => void }>({ run: () => {} })
 export const useChange = () => useContext(Ctx).run
@@ -104,15 +119,15 @@ export function ChangeProvider({ host: defaultHost = 'local', auto = false, chil
   }
 
   const run = useCallback((kind: string, params: unknown, opts: RunOpts = {}) => {
-    const s: State = { kind, params, opts, busy: true, seq: ++seq.current, show: !quickMode() && !auto }
+    const s: State = { kind, params, opts, busy: true, seq: ++seq.current, show: level === 'strict' && !opts.confirmed && !auto }
     setTyped('')
     setSt(s)
-    // the dialog shows only if the change needs a look (in quick mode)
+    // otherwise the dialog shows only if the change needs a look (or the preview is slow)
     const late = auto ? undefined : setTimeout(() => setSt((cur) => (cur && cur.seq === s.seq ? { ...cur, show: true } : cur)), 600)
     post<Change>(url(s, true), params)
       .then((plan) => {
         clearTimeout(late)
-        if (auto || quickOK(plan, opts)) void apply({ ...s, plan }, true)
+        if (auto || !needsLook(plan, opts)) void apply({ ...s, plan }, true)
         else setSt((cur) => (cur && cur.seq === s.seq ? { ...cur, plan, busy: false, show: true } : cur))
       })
       .catch((e: ApiError) => { clearTimeout(late); setSt((cur) => (cur && cur.seq === s.seq ? { ...cur, error: e.message, detail: rawOf(e), busy: false, show: true } : cur)) })

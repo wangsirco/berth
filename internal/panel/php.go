@@ -318,14 +318,18 @@ func init() {
 				return change.Plan{}, errs.New(409, "php.not_php_site")
 			}
 			db := "—"
-			if p.App != "blank" {
+			if p.App != "blank" || p.DB > 0 {
 				d, err := a.dbInstance(env.Host, p.DB)
 				if err != nil || (d.Engine != "mysql" && d.Engine != "mariadb") {
 					return change.Plan{}, errs.New(400, "php.need_mysql")
 				}
 				db = d.Name
 			}
-			return change.Plan{Summary: "plan.site.cms_" + p.App, SummaryP: map[string]any{"domain": s.Primary(), "db": db}, Risk: change.RiskMedium,
+			sum := "plan.site.cms_" + p.App
+			if p.App == "blank" && p.DB > 0 {
+				sum = "plan.site.cms_blank_db"
+			}
+			return change.Plan{Summary: sum, SummaryP: map[string]any{"domain": s.Primary(), "db": db}, Risk: change.RiskMedium,
 				Commands: []string{"/srv/berth/caddy/sites/" + s.Primary() + "  (must be empty)"}}, nil
 		},
 		Apply: func(env change.Env, raw json.RawMessage) (any, *change.UndoRecipe, error) {
@@ -351,37 +355,17 @@ func init() {
 			}
 			result := map[string]any{"url": "https://" + s.Primary() + "/"}
 			var dbName, dbUser, dbPass, dbHost string
-			if p.App != "blank" {
-				d, err := a.dbInstance(env.Host, p.DB)
+			if p.App != "blank" || p.DB > 0 {
+				prefix := "db"
+				if p.App != "blank" {
+					prefix = p.App[:2]
+				}
+				d, err := a.createSiteDB(env, s, p.DB, prefix)
 				if err != nil {
 					return nil, nil, err
 				}
-				base := regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(strings.ToLower(strings.SplitN(s.Primary(), ".", 2)[0]), "_")
-				dbName, dbUser, dbPass = truncate(p.App[:2]+"_"+base, 32), truncate(p.App[:2]+"_"+base, 30), randomPassword(20)
-				dbHost = d.Container
-				if dbHost == "" {
-					dbHost = d.Addr
-				} else if native {
-					// the site's PHP runs on the host: reach the database where its container publishes it
-					st, err := a.dbRemoteState(env.Ctx, env.Host, d.ID)
-					if err != nil || st.Port == 0 {
-						return nil, nil, errs.New(409, "php.db_not_published", "name", d.Name)
-					}
-					dbHost = "127.0.0.1:" + strconv.Itoa(st.Port)
-				} else {
-					// the PHP runtime lives on berth-edge: put the database there too (no ports opened)
-					if err := a.call(env.Ctx, env.Host, "POST", "/v1/edge/connect", map[string]string{"container": d.Container}, nil); err != nil {
-						return nil, nil, err
-					}
-				}
-				env.Log("creating database %s and user %s on %s", dbName, dbUser, d.Name)
-				if err := a.dbAdmin(env, dbParams{Instance: d.ID, Name: dbName}, "create_db"); err != nil {
-					return nil, nil, err
-				}
-				if err := a.dbAdmin(env, dbParams{Instance: d.ID, Name: dbName, User: dbUser, Password: dbPass}, "create_user"); err != nil {
-					return nil, nil, err
-				}
-				result["db"] = map[string]string{"host": dbHost, "name": dbName, "user": dbUser, "password": dbPass}
+				dbName, dbUser, dbPass, dbHost = d.Name, d.User, d.Password, d.Addr
+				result["db"] = map[string]string{"host": dbHost, "name": dbName}
 			}
 			switch p.App {
 			case "wordpress":
@@ -428,7 +412,8 @@ rm -rf dzx dzx.zip`
 				result["next"] = "discuz"
 				result["url"] = "https://" + s.Primary() + "/install/"
 			case "blank":
-				run("[ -e " + dir + "/index.php ] || printf '<?php\\nphpinfo();\\n' > " + dir + "/index.php")
+				// nothing to put in: until the owner uploads an index file, visitors see the
+				// "site just created" page (a phpinfo() test page would show the server's details)
 			}
 			if native { // already the site's own user's files
 			} else if _, err := a.phpExec(env, versionOfTag(s.Target.PHP), "chown", "-R", "www-data:www-data", dir); err != nil {

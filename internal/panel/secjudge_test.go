@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -50,31 +51,74 @@ func TestScoreSource(t *testing.T) {
 	}
 }
 
+func TestTrafficLevels(t *testing.T) {
+	b := &secBaseline{Ready: true, ReqP95: 100, IPsP95: 20}
+	for _, c := range []struct {
+		req, ips, err float64
+		level         int
+		extreme       bool
+		why           string
+	}{
+		{120, 25, 0, 0, false, ""},         // an ordinary busy minute
+		{350, 30, 0, 1, false, ""},         // 3.5x: a surge, handled quietly
+		{700, 40, 0, 2, false, "requests"}, // 7x: attack-sized
+		{9000, 900, 0, 2, true, ""},        // 90x: an overwhelming flood
+		{350, 30, 0.5, 2, false, "errors"}, // a surge while the site fails
+		{400, 10, 0, 1, false, ""},         // small site rules do not apply to a learned one
+	} {
+		l := classifyTraffic(c.req, c.ips, c.err, b, 5)
+		if l.Level != c.level || l.Extreme != c.extreme || (c.why != "" && l.Why != c.why) {
+			t.Errorf("%v: got %+v", c, l)
+		}
+	}
+	// a small site still learning: a few busy minutes are nothing
+	if l := classifyTraffic(250, 20, 0, nil, 5); l.Level != 0 {
+		t.Errorf("small site: %+v", l)
+	}
+}
+
 func TestAttackStates(t *testing.T) {
-	st, since := nextAttackState("", 0, 1000, true)
-	if st != "suspect" || since != 1000 {
-		t.Fatal(st)
+	surge := trafficLevel{Level: 1}
+	big := trafficLevel{Level: 2}
+	flood := trafficLevel{Level: 2, Extreme: true}
+	calm := trafficLevel{}
+	m := nextAttackState(attackMem{}, 1000, surge)
+	if m.State != "suspect" {
+		t.Fatal(m.State)
 	}
-	if st, _ = nextAttackState("suspect", 1000, 1100, true); st != "suspect" {
-		t.Fatal("needs three minutes")
+	if m = nextAttackState(m, 1060, surge); m.State != "suspect" {
+		t.Fatal("a surge needs two minutes")
 	}
-	if st, since = nextAttackState("suspect", 1000, 1000+attackHold, true); st != "attack" {
-		t.Fatal(st)
+	if m = nextAttackState(m, 1000+surgeHold, surge); m.State != "surge" {
+		t.Fatal(m.State)
 	}
-	if st, since = nextAttackState("attack", since, 1300, false); st != "recovering" {
-		t.Fatal(st)
+	// growing into an attack: three minutes at attack size
+	m = nextAttackState(m, 1200, big)
+	if m.State != "surge" {
+		t.Fatal("not yet")
 	}
-	if st, _ = nextAttackState("recovering", since, since+60, true); st != "attack" {
+	if m = nextAttackState(m, 1200+attackHold, big); m.State != "attack" {
+		t.Fatal(m.State)
+	}
+	if m = nextAttackState(m, 1500, surge); m.State != "recovering" {
+		t.Fatal(m.State)
+	}
+	if m = nextAttackState(m, 1560, big); m.State != "attack" {
 		t.Fatal("back to attack when it returns")
 	}
-	if st, _ = nextAttackState("recovering", 2000, 2000+attackHold, false); st != "normal" {
-		t.Fatal(st)
+	m = nextAttackState(m, 1600, calm)
+	if m = nextAttackState(m, 1600+calmHold, calm); m.State != "normal" {
+		t.Fatal(m.State)
 	}
-	if ok, _ := attackSignal(5000, 10, &secBaseline{Ready: true, ReqP95: 100, IPsP95: 5}, 5); !ok {
-		t.Fatal("50x normal")
+	// an overwhelming flood is acted on in its first minute
+	if m = nextAttackState(attackMem{State: "normal"}, 5000, flood); m.State != "attack" {
+		t.Fatal(m.State)
 	}
-	if ok, _ := attackSignal(400, 10, &secBaseline{Ready: true, ReqP95: 10, IPsP95: 5}, 5); ok {
-		t.Fatal("under the floor for small sites")
+	// a surge that dies down goes back to normal after the calm period
+	m = attackMem{State: "surge", Since: 100}
+	m = nextAttackState(m, 200, calm)
+	if m = nextAttackState(m, 200+calmHold, calm); m.State != "normal" {
+		t.Fatal(m.State)
 	}
 }
 
@@ -105,5 +149,46 @@ func TestQuietHours(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 1, 1, h, m, 0, 0, time.UTC) }
 	if !a.quietNow(at(2, 0)) || !a.quietNow(at(23, 30)) || a.quietNow(at(7, 30)) || a.quietNow(at(12, 0)) {
 		t.Fatal("over midnight")
+	}
+}
+
+func TestNetOfAndReportText(t *testing.T) {
+	if netOf("45.138.12.88") != "45.138.12.0/24" || netOf("2001:db8:1:2::5") != "2001:db8:1::/48" {
+		t.Fatal(netOf("45.138.12.88"), netOf("2001:db8:1:2::5"))
+	}
+	a := &App{}
+	quiet := a.reportText("zh-CN", map[string]any{"requests": 1000, "refused": 10, "probing": 12, "nets": 3, "top_net": "45.138.12.0/24", "top_country": "HK", "top_ips": 6, "top_objects": 2})
+	if !strings.HasPrefix(quiet, "✅") || !strings.Contains(quiet, "都没拿到敏感文件") || !strings.Contains(quiet, "45.138.12.0/24") {
+		t.Fatal(quiet)
+	}
+	bad := a.reportText("zh-CN", map[string]any{"attention": 2, "exposed": 1, "attacks": 1, "attacked": "example.com", "requests": 5, "refused": 0, "probing": 3, "nets": 1})
+	if !strings.HasPrefix(bad, "⚠️") || !strings.Contains(bad, "敏感文件被下载 1 次") || strings.Contains(bad, "都没拿到") {
+		t.Fatal(bad)
+	}
+}
+
+func TestReportNumbers(t *testing.T) {
+	for _, c := range []struct {
+		loc  string
+		n    int64
+		want string
+	}{{"zh-CN", 19515, "1.95 万"}, {"zh-CN", 20000, "2 万"}, {"zh-CN", 9876, "9876"}, {"en", 19515, "19.5k"}, {"en", 800, "800"}} {
+		if got := shortCount(c.loc, c.n); got != c.want {
+			t.Errorf("%s %d = %q", c.loc, c.n, got)
+		}
+	}
+	if trendText(112, 100) != "↑12%" || trendText(70, 100) != "↓30%" || trendText(105, 100) != "" || trendText(500, 10) != "" {
+		t.Error("trend")
+	}
+	a := &App{}
+	txt := a.reportText("zh-CN", map[string]any{"requests": 19515, "prev_requests": 15000, "sources": 2300, "refused": 8,
+		"busy": "a.test=9790,b.test=4293", "bot_pct": 40, "errors_5xx": 3, "logins_ok": 2, "logins_bad": 0})
+	for _, want := range []string{"↑30%", "a.test 9790 · b.test 4293", "成功 2 次"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("missing %q in\n%s", want, txt)
+		}
+	}
+	if strings.Contains(txt, "报错") {
+		t.Error("a few errors shouldn't make a line")
 	}
 }

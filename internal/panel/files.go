@@ -260,6 +260,52 @@ func init() {
 			return nil, undo("file.rename", fileParams{Path: p.To, To: p.Path}), nil
 		}, func(p fileParams) []string { return []string{p.Path, p.To} }))
 
+	// several files or folders into another folder (moved or copied); a name already in the
+	// target folder stops the whole thing before anything is touched
+	intoDest := func(p fileParams) []string {
+		out := make([]string, 0, len(p.Paths))
+		for _, x := range p.Paths {
+			out = append(out, path.Join(p.Dest, path.Base(x)))
+		}
+		return out
+	}
+	for _, op := range []string{"move", "copy"} {
+		op := op
+		risk, cmd := "medium", "mv"
+		if op == "copy" {
+			risk, cmd = "low", "cp -a"
+		}
+		change.Register(fileKind("file."+op, risk, "berth file "+op+" {{.paths}} {{.dest}}", []string{"paths", "dest"},
+			func(env change.Env, a *App, root string, p fileParams) (change.Plan, error) {
+				if len(p.Paths) == 0 {
+					return change.Plan{}, errs.New(400, "params.required", "name", "paths")
+				}
+				objs := make([]change.Object, 0, len(p.Paths))
+				for _, x := range p.Paths {
+					objs = append(objs, fileObj(env.Host, x))
+				}
+				return change.Plan{Summary: "plan.file." + op, SummaryP: map[string]any{"count": len(p.Paths), "dest": p.Dest}, Affected: objs, Undoable: true,
+					Commands: []string{cmd + " " + strings.Join(p.Paths, " ") + " " + p.Dest + "/"}}, nil
+			},
+			func(env change.Env, a *App, root string, p fileParams) (any, *change.UndoRecipe, error) {
+				env.Log("::step 0 %s", op)
+				if err := agentOp(env, "/v1/files/"+op, map[string]any{"root": root, "paths": p.Paths, "dest": p.Dest}); err != nil {
+					return nil, nil, err
+				}
+				moved := intoDest(p)
+				if op == "copy" {
+					return map[string]any{"paths": moved}, undo("file.trash", fileParams{Paths: moved}), nil
+				}
+				from := path.Dir(p.Paths[0])
+				for _, x := range p.Paths {
+					if path.Dir(x) != from { // picked from several folders: no single way back
+						return map[string]any{"paths": moved}, nil, nil
+					}
+				}
+				return map[string]any{"paths": moved}, undo("file.move", fileParams{Paths: moved, Dest: from}), nil
+			}, func(p fileParams) []string { return append(append([]string{}, p.Paths...), p.Dest) }))
+	}
+
 	change.Register(fileKind("file.trash", "medium", "berth file rm {{.paths}}", []string{"paths"},
 		func(env change.Env, a *App, root string, p fileParams) (change.Plan, error) {
 			objs := make([]change.Object, 0, len(p.Paths))

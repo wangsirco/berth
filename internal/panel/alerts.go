@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -50,6 +51,8 @@ var defaultRules = []alertRule{
 	{Key: "sec_suspicious", Category: "security", Severity: "warn", Enabled: true},
 	{Key: "sec_stranger", Category: "security", Severity: "info", Enabled: true},
 	{Key: "sec_attack", Category: "security", Severity: "critical", Enabled: true},
+	{Key: "sec_breach", Category: "security", Severity: "critical", Enabled: true},  // signed in after many failures
+	{Key: "sec_exposed", Category: "security", Severity: "critical", Enabled: true}, // a secret file was handed out
 	{Key: "sec_report", Category: "security", Severity: "info", Enabled: true},
 	{Key: "app_update", Category: "system", Severity: "info", Enabled: true},
 	{Key: "image_update", Category: "containers", Severity: "info", Enabled: true},
@@ -498,6 +501,9 @@ func (a *App) eventText(ev alertEvent, locale string) (string, string) {
 	params := a.readableAlertParams(ev.Host, locale, ev.Params)
 	title := T(locale, key, params)
 	body := T(locale, key+".body", params)
+	if ev.Rule == "sec_report" {
+		body = a.reportText(locale, ev.Params)
+	}
 	if ev.State == "resolved" {
 		title = T(locale, "alert.resolved", map[string]any{"title": title})
 		mins := max(1, int((ev.ResolvedAt-ev.Started+59)/60))
@@ -547,7 +553,7 @@ func (a *App) readableAlertParams(host, locale string, p map[string]any) map[str
 }
 
 func (a *App) notifyEvent(rule alertRule, ev alertEvent) {
-	if ev.State == "firing" && rule.Severity != "critical" && rule.Quiet != "" && inQuiet(rule.Quiet, time.Now()) {
+	if ev.State == "firing" && rule.Severity != "critical" && rule.Quiet != "" && inQuiet(rule.Quiet, time.Now()) && !contains(scheduledRules, rule.Key) {
 		a.db.Exec(`UPDATE alert_events SET notified=-1 WHERE id=?`, ev.ID) // held by quiet hours; visible in the panel
 		return
 	}
@@ -563,7 +569,7 @@ func (a *App) notifyEvent(rule alertRule, ev alertEvent) {
 	d.mu.Lock()
 	for _, c := range chans {
 		title, body := a.eventText(ev, c.locale)
-		m := notify.Message{Title: title, Body: body, Severity: ev.Severity, Tag: ev.Key, URL: a.publicURL() + "/" + firstNonEmpty(ev.Host, "local") + "/monitor"}
+		m := notify.Message{Title: title, Body: body, Severity: ev.Severity, Tag: ev.Key, URL: a.alertLink(ev)}
 		if c.cfg.Kind == "telegram" && c.Prefs.control() && ev.State == "firing" {
 			m.Actions = a.alertActions(c, ev)
 		}
@@ -575,6 +581,18 @@ func (a *App) notifyEvent(rule alertRule, ev alertEvent) {
 	}
 	d.mu.Unlock()
 	a.db.Exec(`UPDATE alert_events SET notified=1 WHERE id=?`, ev.ID)
+}
+
+// alertLink: the page that explains an alert — security matters open the security page.
+func (a *App) alertLink(ev alertEvent) string {
+	base := a.publicURL() + "/" + firstNonEmpty(ev.Host, "local")
+	switch {
+	case ev.Rule == "sec_report":
+		return base + "/security?tab=library"
+	case strings.HasPrefix(ev.Rule, "sec_"):
+		return base + "/security?tab=alerts"
+	}
+	return base + "/monitor"
 }
 
 func (a *App) flush(d *dispatcher) {
@@ -710,12 +728,26 @@ func (a *App) rememberPanelURL(r *http.Request) {
 	}
 }
 
+// publicURL: the address links in notifications and shares point at. People open them on
+// a phone, usually away from home, so the panel's public name comes first (its tunnel name,
+// then the public name), then the LAN name, then the address it was first opened at.
 func (a *App) publicURL() string {
-	if u := a.setting("panel.url"); u != "" {
-		return strings.TrimRight(u, "/")
+	if a.exposed() {
+		if th := a.setting("access.tunnel_host"); th != "" {
+			return "https://" + th
+		}
+		if u := a.panelURL("panel.public_host"); u != "" {
+			return u
+		}
 	}
-	return ""
+	if u := a.panelURL("panel.lan_host"); u != "" {
+		return u
+	}
+	return a.openedURL()
 }
+
+// openedURL: the address the panel was first opened at.
+func (a *App) openedURL() string { return strings.TrimRight(a.setting("panel.url"), "/") }
 
 func channelHint(c notify.Config) string {
 	switch c.Kind {
@@ -1068,6 +1100,27 @@ func (a *App) loginAlert(username string, uid int64, ip, method string) {
 	}
 	r, _ := a.alertRule("new_login")
 	a.once(r, strconv.FormatInt(uid, 10), "local", map[string]any{"user": username, "ip": ip, "method": method})
+}
+
+// breachCheck: a sign-in that succeeded from an address (or its neighbours) that had been
+// failing to sign in — the one outcome of password guessing that matters. Checked on every
+// successful panel sign-in, wherever the address came from before.
+func (a *App) breachCheck(username string, uid int64, ip, method string) {
+	if uid == 0 || method == "setup" || a.protectedAddr(net.ParseIP(ip), nil) {
+		return
+	}
+	since := time.Now().Add(-24 * time.Hour).Unix()
+	var fails int
+	a.db.QueryRow(`SELECT COALESCE(SUM(count),0) FROM auth_failures WHERE ip=? AND ts>?`, ip, since).Scan(&fails)
+	var panelFails int
+	a.db.QueryRow(`SELECT COUNT(*) FROM logins WHERE ok=0 AND ip=? AND ts>?`, ip, since).Scan(&panelFails)
+	fails += panelFails
+	if fails < 10 { // a few typos of one's own are not guessing
+		return
+	}
+	if r, ok := a.alertRule("sec_breach"); ok {
+		a.once(r, ip, "local", map[string]any{"user": username, "ip": ip, "method": method, "fails": fails})
+	}
 }
 
 // alertAfterChange remembers containers people stopped or started on purpose.

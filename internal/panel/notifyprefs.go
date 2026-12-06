@@ -33,6 +33,9 @@ type channelPrefs struct {
 // optInRules are off for a channel until it asks for them: they are frequent.
 var optInRules = []string{"change_done"}
 
+// scheduledRules are sent at a time the person picked.
+var scheduledRules = []string{"sec_report"}
+
 var sevRank = map[string]int{"info": 0, "warn": 1, "critical": 2}
 
 // wants: does a channel with these preferences take a message of this rule now?
@@ -40,13 +43,16 @@ func (p channelPrefs) wants(rule, severity string, now time.Time) bool {
 	if p.PausedUntil > now.Unix() {
 		return false
 	}
-	if severity != "critical" && p.Quiet != "" && inQuiet(p.Quiet, now) {
+	// a report comes at the time the person chose: neither quiet hours nor the severity
+	// floor hold it back (turning the item off still does)
+	asked := contains(scheduledRules, rule)
+	if severity != "critical" && p.Quiet != "" && inQuiet(p.Quiet, now) && !asked {
 		return false
 	}
 	if p.Snooze[rule] > now.Unix() {
 		return false
 	}
-	if sevRank[severity] < sevRank[p.MinSeverity] {
+	if sevRank[severity] < sevRank[p.MinSeverity] && !asked {
 		return false
 	}
 	if contains(optInRules, rule) {

@@ -31,3 +31,33 @@ func TestErrorPages(t *testing.T) {
 		t.Fatal("stopped page must come first")
 	}
 }
+
+func TestVisitorPagesLanguagesAndWelcome(t *testing.T) {
+	// every page has every language, both words filled in
+	for key, byLang := range pageText {
+		for _, l := range pageLangs {
+			if v := byLang[l[0]]; v[0] == "" || v[1] == "" {
+				t.Errorf("%s lacks %s", key, l[0])
+			}
+		}
+	}
+	for _, l := range pageLangs {
+		if pageUI[l[0]][2] == "" {
+			t.Errorf("ui lacks %s", l[0])
+		}
+	}
+	m := render(t, Env{}, site(1, "a.example.com", Target{Type: "static"}), site(2, "b.example.com", Target{Type: "php", PHP: "84"}))
+	j := js(m)
+	if strings.Count(j, `"handler":"invoke","name":"`+WelcomeRoute+`"`) != 2 {
+		t.Fatal("static and PHP sites should show the welcome page while empty")
+	}
+	named := js(at(m, "apps", "http", "servers", "https", "named_routes"))
+	for _, want := range []string{"网站刚刚建好", "Diese Website entsteht gerade", repoURL, "navigator.languages"} {
+		if !strings.Contains(named, want) {
+			t.Errorf("welcome page lacks %q", want)
+		}
+	}
+	if !strings.Contains(js(at(m, "apps", "http", "servers", "https", "errors")), "ページが見つかりません") {
+		t.Error("error pages should carry the other languages")
+	}
+}

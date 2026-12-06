@@ -2,6 +2,49 @@
 
 简体中文在前，English below each version.
 
+## 2.5.0 · 2026-12-06
+
+这一版把安全通知重新做了一遍：平时不打扰，只有真正危险的事才会马上推给你。网站遭到大规模攻击时，Berth 会先自己处理，再通知你；其余的事都汇总成定时报告。另外还加了 SEO 推送，文件管理也变得更顺手。
+
+### 安全通知：只在真正危险时打扰你
+- 不再因为单个可疑 IP 发通知。机房、VPN、爬虫这类访客只记录，不推送。
+- 只有四类事会马上通知：网站遭到大规模攻击、敏感文件真的被下载、多次猜错密码后登录成功，以及在你关了自动封禁时出现的确定恶意来源。
+- 遭到大规模 CC 或 DDoS 攻击时，自动收紧访问频率；网站接入了 Cloudflare 的，会同时打开「受攻击模式」让 Cloudflare 清洗流量，攻击过去后自动恢复。没有接入 Cloudflare 的网站，在设置里会说明只能靠 WAF 拦截。
+- 访问量突然变多但还算不上攻击时，自动限流并记录，不发通知，在首页和报告里能看到。
+
+### 定时安全报告
+- 每天（也可以设成每 6、12 小时）通过 Telegram 发一份简短报告：有没有需要你处理的事、访问量和上期比、最忙的网站、扫描试探来自哪里、面板登录情况，并附上登录查看的链接。
+- 报告不受免打扰时段和最低通知级别的限制，按时送到。
+- 通知里的链接改用公网地址，在外面用手机也能直接打开。
+
+### SEO 推送
+- 网站新增「SEO」页面：自动生成 sitemap 和 llms.txt，内容有变化时推送给 IndexNow（Bing 等）、Google 和百度。
+- 推送规则可以按网站或域名设置；连接 Google 账号后自动找到对应的资源，推送配额也替你管好。
+
+### 文件管理更顺手
+- 文件可以移动、复制到其他位置，压缩包可以解压到指定目录，上传也有了单独的窗口。
+
+### 网站
+- 新建网站时可以顺手建好数据库，建完直接显示连接信息。
+- 默认的欢迎页、404 页和错误页支持多语言，自动跟随访客浏览器的语言，也能手动切换。
+
+### 其他改进
+- 「确认」可以分严格、标准、宽松三档，低风险操作不再每次都要确认。
+- 首页的提醒可以关掉或收起。
+- 修复了打开任务列表时偶尔出错的问题，以及服务器没有网卡或磁盘数据时首页出错的问题。
+
+---
+
+This release rebuilds security notifications: quiet day to day, and an immediate push only for what is truly dangerous. When a site comes under a large attack, Berth defends first and then tells you; everything else goes into a scheduled report. It also adds SEO submission and a handier file manager.
+
+- **Notifications only when it matters**: no more pushes for single suspicious addresses; cloud, VPN and crawler visitors are recorded, not pushed. Immediate alerts are limited to large attacks, sensitive files actually downloaded, a successful sign-in after many failures, and confirmed malicious sources when automatic bans are off.
+- **Automatic defense**: during a large CC or DDoS attack Berth tightens rate limits and, for sites on Cloudflare, turns on Under Attack mode, then stands down when it's over. Sites without Cloudflare are told that only the WAF can filter. Smaller surges are rate-limited and recorded without a push.
+- **Scheduled security report**: a short Telegram report every day (or every 6/12 hours) covering anything that needs you, traffic against the previous period, the busiest sites, where probing came from and panel sign-ins, with a link to sign in. Reports ignore quiet hours, and links use the public address.
+- **SEO**: a new SEO tab generates sitemap and llms.txt and submits changes to IndexNow, Google and Baidu, by site or domain.
+- **Files**: move and copy, extract to a chosen folder, and a dedicated upload dialog.
+- **Sites**: create a database together with a new site and see its connection details; default welcome, 404 and error pages follow the visitor's language.
+- **Also**: strict / standard / relaxed confirmation levels, dismissible home reminders, and fixes for an occasional task-list error and a home-page error on servers without network or disk data.
+
 ## 2.4.0 · 2026-12-01
 
 这一版有两件大事：安全引擎变得更包容，只封真正动手的人，不再误伤搜索引擎、AI 爬虫和普通的自动请求；新服务器从安装到第一次进面板顺利了很多，不会一装好就报错，引导也不会中途断掉。

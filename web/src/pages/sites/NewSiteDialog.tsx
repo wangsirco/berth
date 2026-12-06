@@ -80,12 +80,14 @@ export function NewSiteDialog({ site, preset, domains: presetDomains, onClose, o
 
   const [cms, setCms] = useState<'blank' | 'wordpress' | 'typecho' | 'discuz'>('blank')
   const [cmsDb, setCmsDb] = useState(0)
+  const [withDb, setWithDb] = useState(false) // an empty PHP site: make a database for it too
+  const wantDb = tgt.type === 'php' && (cms !== 'blank' || withDb) && cmsDb > 0
   const submit = () => run(site ? 'site.update' : 'site.create', params, {
     host, onDone: (c) => {
       onDone(); onClose()
       const id = (c.result as { id?: number } | undefined)?.id
       // a new PHP site: put the chosen app (or a test page) into it right away
-      if (!site && tgt.type === 'php' && id) run('site.cms', { id, app: cms, ...(cms !== 'blank' ? { db: cmsDb } : {}) }, { host })
+      if (!site && tgt.type === 'php' && id) run('site.cms', { id, app: cms, ...(wantDb ? { db: cmsDb } : {}) }, { host })
     },
   })
 
@@ -114,6 +116,7 @@ export function NewSiteDialog({ site, preset, domains: presetDomains, onClose, o
     ...(access?.open_ports && access.mode !== 'tunnel' && access.mode !== 'lan' ? [{ key: 'ports', text: t('sites.step_ports') }] : []),
     { key: 'tls', text: t('sites.step_tls_' + s.tls.mode) },
     ...((access?.mode === 'tunnel' || access?.proxied) ? [{ key: 'realip', text: t('sites.step_realip') }] : []),
+    ...(wantDb ? [{ key: 'db', text: t('sites.step_db') }] : []),
     ...(!isLocal && access?.mode !== 'lan' ? [{ key: 'monitor', text: t('sites.step_monitor'), optional: true, on: monitor }] : []),
   ]
 
@@ -155,8 +158,9 @@ export function NewSiteDialog({ site, preset, domains: presetDomains, onClose, o
             {tgt.type === 'static' && <div className="space-y-1">
               <p className="text-[12.5px] text-mute">{t('sites.static_hint', { dir: '/srv/berth/caddy/sites/' + (primary || '<domain>') })}</p>
               <Switch checked={!!tgt.spa} onChange={(v) => set((x) => { x.target.spa = v })} label={t('sites.spa')} />
+              {!site && <p className="text-[12px] text-mute">{t('sites.static_php_hint')}</p>}
             </div>}
-            {tgt.type === 'php' && <PhpTarget php={tgt.php} native={!!tgt.native} rootSub={tgt.root_sub ?? ''} onRootSub={(v) => set((x) => { x.target.root_sub = v || undefined })} onPhp={(v, n) => set((x) => { x.target.php = v; x.target.native = n || undefined })} app={cms} onApp={setCms} db={cmsDb} onDb={setCmsDb} editing={!!site} />}
+            {tgt.type === 'php' && <PhpTarget php={tgt.php} native={!!tgt.native} rootSub={tgt.root_sub ?? ''} onRootSub={(v) => set((x) => { x.target.root_sub = v || undefined })} onPhp={(v, n) => set((x) => { x.target.php = v; x.target.native = n || undefined })} app={cms} onApp={setCms} db={cmsDb} onDb={setCmsDb} withDb={withDb} onWithDb={setWithDb} editing={!!site} />}
             {tgt.type === 'redirect' && <div className="grid gap-2 sm:grid-cols-[1fr_120px]">
               <Input value={tgt.to ?? ''} onChange={(e) => set((x) => { x.target.to = e.target.value })} placeholder="https://example.com" aria-label={t('sites.redirect_to')} />
               <Select value={String(tgt.code ?? 302)} onChange={(e) => set((x) => { x.target.code = Number(e.target.value) })} aria-label={t('sites.redirect_code')}>
@@ -323,7 +327,7 @@ function SiteOptions({ s, set }: { s: Site; set: (f: (x: Site) => void) => void 
 interface PhpRuntime { version: string; installed: boolean; running: boolean }
 
 // The PHP part of a new site: which runtime, and what to put in it.
-function PhpTarget({ php, native, rootSub, onRootSub, onPhp, app, onApp, db, onDb, editing }: { php?: string; native: boolean; rootSub: string; onRootSub: (v: string) => void; onPhp: (v: string, native: boolean) => void; app: string; onApp: (a: 'blank' | 'wordpress' | 'typecho' | 'discuz') => void; db: number; onDb: (n: number) => void; editing: boolean }) {
+function PhpTarget({ php, native, rootSub, onRootSub, onPhp, app, onApp, db, onDb, withDb, onWithDb, editing }: { php?: string; native: boolean; rootSub: string; onRootSub: (v: string) => void; onPhp: (v: string, native: boolean) => void; app: string; onApp: (a: 'blank' | 'wordpress' | 'typecho' | 'discuz') => void; db: number; onDb: (n: number) => void; withDb: boolean; onWithDb: (v: boolean) => void; editing: boolean }) {
   const t = useT()
   const { host } = useHost()
   const rts = useApi<{ items: PhpRuntime[] }>(`/api/v1/hosts/${host}/php`, [host])
@@ -355,12 +359,15 @@ function PhpTarget({ php, native, rootSub, onRootSub, onPhp, app, onApp, db, onD
       <p className="text-[12px] text-mute">{native ? t('phps.native_pick_hint') : t('phps.container_pick_hint')}</p>
       {!editing && <>
         <Segmented value={app as 'blank' | 'wordpress' | 'typecho' | 'discuz'} onChange={onApp} options={[{ value: 'blank', label: t('php.app_blank') }, { value: 'wordpress', label: 'WordPress' }, { value: 'typecho', label: 'Typecho' }, { value: 'discuz', label: 'Discuz!' }]} />
-        {app !== 'blank' && (mysql.length === 0 ? <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-warn">{t('php.need_db')}
+        <p className="text-[12px] text-mute">{t('php.hint_' + app)}</p>
+        {app === 'blank' && <div className="flex flex-wrap items-center gap-2 text-[13px]"><span className="text-mute">{t('sites.db_q')}</span>
+          <Segmented value={withDb ? 'new' : 'none'} onChange={(v) => onWithDb(v === 'new')} options={[{ value: 'none', label: t('sites.db_none') }, { value: 'new', label: t('sites.db_new') }]} /></div>}
+        {(app !== 'blank' || withDb) && (mysql.length === 0 ? <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-warn">{t('php.need_db')}
           <Button size="sm" onClick={() => setDbNew(true)}>{t('php.install_db')}</Button>
           {dbNew && <NativeInstallDialog onClose={() => { setDbNew(false); void dbs.reload() }} />}</div> :
           <div className="flex items-center gap-2 text-[13px]"><span className="text-mute">{t('php.db')}</span>
             <Select value={String(db)} onChange={(e) => onDb(Number(e.target.value))}>{mysql.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></div>)}
-        <p className="text-[12px] text-mute">{t('php.hint_' + app)}</p>
+        {(app !== 'blank' || withDb) && mysql.length > 0 && <p className="text-[12px] text-mute">{t('sites.db_where')}</p>}
       </>}
     </div>
   )

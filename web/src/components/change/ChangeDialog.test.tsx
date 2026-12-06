@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '@/lib/i18n'
-import { ChangeProvider, useChange } from './ChangeDialog'
+import { ChangeProvider, setConfirmLevel, useChange } from './ChangeDialog'
 
 const post = vi.fn()
 vi.mock('@/lib/api', async (orig) => ({ ...(await orig<typeof import('@/lib/api')>()), post: (...a: unknown[]) => post(...a) }))
@@ -21,7 +21,7 @@ function Harness() {
 const ui = () => render(<I18nProvider initial="zh-CN"><ChangeProvider><Harness /></ChangeProvider></I18nProvider>)
 
 describe('ChangeDialog', () => {
-  beforeEach(() => post.mockReset())
+  beforeEach(() => { post.mockReset(); setConfirmLevel('strict') })
 
   it('previews, shows the equivalent command and risk shape, then runs', async () => {
     post.mockResolvedValueOnce(plan('medium')).mockResolvedValueOnce(plan('medium', 'done'))
@@ -45,5 +45,31 @@ describe('ChangeDialog', () => {
     await waitFor(() => expect(btn).toBeDisabled())
     fireEvent.change(screen.getByLabelText('输入 n8n 以确认'), { target: { value: 'n8n' } })
     expect(btn).toBeEnabled()
+  })
+
+  it('standard: a medium-risk change runs without the preview, a high-risk one shows it', async () => {
+    setConfirmLevel('standard')
+    post.mockResolvedValueOnce(plan('medium')).mockResolvedValueOnce(plan('medium', 'done'))
+    ui()
+    fireEvent.click(screen.getByText('go'))
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+    expect(screen.queryByTestId('confirm')).toBeNull()
+    post.mockReset()
+    post.mockResolvedValueOnce(plan('high'))
+    fireEvent.click(screen.getByText('go'))
+    expect(await screen.findByTestId('confirm')).toBeInTheDocument()
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  it('relaxed: a high-risk change runs, a destructive one still asks for the name', async () => {
+    setConfirmLevel('relaxed')
+    post.mockResolvedValueOnce(plan('high')).mockResolvedValueOnce(plan('high', 'done'))
+    ui()
+    fireEvent.click(screen.getByText('go'))
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+    post.mockReset()
+    post.mockResolvedValueOnce(plan('destructive'))
+    fireEvent.click(screen.getByText('go'))
+    expect(await screen.findByLabelText('输入 n8n 以确认')).toBeInTheDocument()
   })
 })

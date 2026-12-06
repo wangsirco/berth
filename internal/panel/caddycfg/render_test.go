@@ -374,9 +374,9 @@ func TestRenderNoWAF(t *testing.T) {
 }
 
 func TestRedirectHostsAndRealIP(t *testing.T) {
-	s := Site{ID: 1, Domains: []string{"hwh.co.nz", "www.hwh.co.nz", "hwh.ihan.nz"}, Enabled: true,
+	s := Site{ID: 1, Domains: []string{"shop.example.com", "www.shop.example.com", "shop.example.net"}, Enabled: true,
 		Target: Target{Type: "static"}, TLS: TLS{Mode: "internal"},
-		Options: Options{Redirect: &RedirectHosts{Hosts: []string{"www.hwh.co.nz", "hwh.ihan.nz"}, Code: 302}}}
+		Options: Options{Redirect: &RedirectHosts{Hosts: []string{"www.shop.example.com", "shop.example.net"}, Code: 302}}}
 	if err := Normalize(&s); err != nil {
 		t.Fatal(err)
 	}
@@ -385,8 +385,8 @@ func TestRedirectHostsAndRealIP(t *testing.T) {
 	json.Compact(&buf, b)
 	j := strings.ReplaceAll(buf.String(), `\u0026`, "&")
 	for _, want := range []string{
-		`"Location":["https://hwh.co.nz{http.request.uri}"]`, `"status_code":302`,
-		`"host":["www.hwh.co.nz","hwh.ihan.nz"]`, `"host":["hwh.co.nz"]`,
+		`"Location":["https://shop.example.com{http.request.uri}"]`, `"status_code":302`,
+		`"host":["www.shop.example.com","shop.example.net"]`, `"host":["shop.example.com"]`,
 		`"172.19.0.0/16"`, `"client_ip_headers":["CF-Connecting-IP","X-Forwarded-For"]`,
 	} {
 		if !strings.Contains(j, want) {
@@ -394,7 +394,7 @@ func TestRedirectHostsAndRealIP(t *testing.T) {
 		}
 	}
 	bad := s
-	bad.Options.Redirect = &RedirectHosts{Hosts: []string{"hwh.co.nz"}}
+	bad.Options.Redirect = &RedirectHosts{Hosts: []string{"shop.example.com"}}
 	if Normalize(&bad) == nil {
 		t.Error("the primary domain cannot redirect to itself")
 	}

@@ -17,6 +17,7 @@ import { DiagnoseView } from './DiagnoseView'
 import { registrable } from './SiteList'
 import { NewSiteDialog } from './NewSiteDialog'
 import { PhpSite } from './PhpSite'
+import { SiteDb } from './SiteDb'
 import { SiteLog, SiteProtect } from './SiteExtras'
 import { StatsView } from './StatsView'
 import { ObjectSecurity } from '../security/Rules'
@@ -109,7 +110,7 @@ export function SitePage({ id, onChanged }: { id: number; onChanged: () => void 
             <KV k="HSTS" v={s.options.hsts ? '✓' : '—'} />
             {viaTunnel && <p className="px-4 py-3 text-[12.5px] text-mute">{t('sitep.tunnel_tls')}</p>}
           </Box>}
-          {sec === 'php' && <Box title="PHP"><PhpSite s={s} /></Box>}
+          {sec === 'php' && <><Box title="PHP"><PhpSite s={s} /></Box><SiteDb s={s} host={host} manage={manage} /></>}
           {sec === 'protect' && <><ObjectSecurity object={'site:' + id} name={siteName(s)} /><Box title={t('sitep.s_protect')}><SiteProtect s={s} onDone={done} /></Box></>}
           {sec === 'stats' && <Box title={t('sitep.s_stats')}><StatsView host={host} siteId={id} /></Box>}
           {sec === 'log' && <Box title={t('sitep.s_log')}><SiteLog id={id} /></Box>}
@@ -152,6 +153,7 @@ function Overview({ s, host, viaTunnel, manage, go, onEdit }: { s: Site; host: s
         <KV k={t('sites.options')} v={flags.length ? <div className="flex flex-wrap gap-1">{flags.map((f) => <Pill key={f}>{f}</Pill>)}</div> : '—'} />
         <KV k={t('sites.log')} v={<span className="num text-[12px]">/srv/berth/caddy/logs/{s.domains[0]}.log · {t('sites.keep_days', { n: o.log_days ?? 14 })}</span>} />
       </Box>
+      {s.target.type === 'php' && <SiteDb s={s} host={host} manage={manage} />}
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {([['access', Waypoints], ['domains', Link2], ['stats', BarChart3], ['protect', Shield], ['log', FileText], ['diag', Stethoscope], ['https', Lock]] as const).map(([k, Icon]) => (
           <button key={k} type="button" onClick={() => go(k)} className="flex items-start gap-2.5 rounded-[var(--radius-box)] border border-line bg-card p-3 text-left hover:border-acc">

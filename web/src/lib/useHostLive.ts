@@ -11,10 +11,10 @@ export interface HostSample {
 
 // virtual interfaces would count the same traffic twice
 const VIRTUAL = /^(lo|veth|docker|br-|incusbr|tap|virbr|cni|flannel|tun|wg|vnet)/
-export const realNet = (s: HostSample) => s.net.filter((n) => !VIRTUAL.test(n.name))
+export const realNet = (s: HostSample) => (s.net ?? []).filter((n) => !VIRTUAL.test(n.name))
 export const netRx = (s: HostSample) => realNet(s).reduce((n, i) => n + i.rx_bps, 0)
 export const netTx = (s: HostSample) => realNet(s).reduce((n, i) => n + i.tx_bps, 0)
-export const rootDisk = (s: HostSample) => s.disks.find((d) => d.mount === '/') ?? s.disks[0]
+export const rootDisk = (s: HostSample) => (s.disks ?? []).find((d) => d.mount === '/') ?? s.disks?.[0]
 
 // useHostLive keeps the last `keep` one-second samples of a host from metrics.tick.
 export function useHostLive(host: string, keep = 60) {

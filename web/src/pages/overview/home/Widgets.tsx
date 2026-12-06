@@ -177,7 +177,7 @@ export function LoadWidget({ h, live, size }: { h?: Host; live: Host[]; size: Si
 // ---- 今日流量 / 健康（小组件）----
 interface Summary {
   traffic_today: { rx: number; tx: number; top: { name: string; rx: number; tx: number }[] }
-  security: { bans: number; auth_failures: number; waf_blocked: number }
+  security: { bans: number; auth_failures: number; waf_blocked: number; surges?: number; attacks?: number }
   certs_expiring: number; backup_last?: { status: string; finished: number }; uptime: { up: number; down: number; unwatched?: number }
 }
 function useSummary() {
@@ -220,6 +220,11 @@ export function HealthWidget() {
         {t('dash.unwatched', { n: s.uptime.unwatched! })}
         <Button size="sm" onClick={(e) => { e.preventDefault(); e.stopPropagation(); run('uptime.bulk', {}, { host }) }}>{t('action.uptime.bulk')}</Button></div>}
       {s && <p className="mt-2 text-[12px] text-mute">{t('dash.security_detail', { fails: s.security.auth_failures, waf: s.security.waf_blocked })}</p>}
+      {s && ((s.security.surges ?? 0) > 0 || (s.security.attacks ?? 0) > 0) && (
+        <Link className="mt-1 block text-[12px] text-warn hover:underline" to={hostPath(host, 'security?tab=library')} onClick={(e) => e.stopPropagation()}>
+          {t('dash.security_incidents', { surges: s.security.surges ?? 0, attacks: s.security.attacks ?? 0 })}
+        </Link>
+      )}
     </WCard>
   )
 }

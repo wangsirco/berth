@@ -1,6 +1,7 @@
 package files
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/json"
 	"io"
@@ -220,4 +221,13 @@ func Register(s *agent.Server, m *Manager) {
 		st := agent.NewStream(w)
 		st.End(Extract(r.Context(), in.Root, in.Path, in.Dest, func(l string) { st.Send(map[string]string{"l": l}) }))
 	})
+	for op, fn := range map[string]func(context.Context, string, []string, string, func(string)) ([]string, error){"move": Move, "copy": Copy} {
+		s.Handle("POST /v1/files/"+op, func(w http.ResponseWriter, r *http.Request, body []byte) {
+			var in Req
+			_ = json.Unmarshal(body, &in)
+			st := agent.NewStream(w)
+			_, err := fn(r.Context(), in.Root, in.Paths, in.Dest, func(l string) { st.Send(map[string]string{"l": l}) })
+			st.End(err)
+		})
+	}
 }

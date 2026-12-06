@@ -1,5 +1,5 @@
-import { BadgeAlert, Boxes, CircleX, Clock, Monitor, Plus, Rocket, ShieldAlert, Sparkles } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { BadgeAlert, Boxes, CircleX, Clock, Monitor, Plus, Rocket, ShieldAlert, Sparkles, X } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { askAI, useAIReady } from '@/components/ai/AiDrawer'
 import { hostPath, useHost } from '@/components/shell/host'
@@ -58,7 +58,7 @@ export function Greeting({ right }: { right?: ReactNode } = {}) {
 }
 
 // ---- 需要处理的事 ----
-interface AlertEv { id: number; severity: string; host: string; state: string; title: string; message: string; rule: string }
+interface AlertEv { id: number; severity: string; host: string; state: string; title: string; message: string; rule: string; count?: number; last_at?: number }
 interface Thing { key: string; tone: 'warn' | 'bad'; icon: ReactNode; title: string; detail?: string; to: string; action: string }
 
 export function Todo() {
@@ -69,9 +69,18 @@ export function Todo() {
   const sb = useApi<{ pending: number }>(`/api/v1/statusbar?host=${encodeURIComponent(host)}`, [host])
   const certs = useApi<{ items: CertRow[] }>(can(user, 'sites.view') ? '/api/v1/certs' : null)
   useEvents(['alert', 'change.pending', 'change.done'], () => { void alerts.reload(); void sb.reload() })
+  // hidden items (in this browser): an alert that fires again comes back on its own,
+  // because its key carries when it last happened
+  const [hidden, setHidden] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem('berth.home.hidden') ?? '{}') } catch { return {} } })
+  const saveHidden = (h: Record<string, number>) => {
+    const keep = Object.fromEntries(Object.entries(h).filter(([, at]) => Date.now() - at < 30 * 86400e3)) // forget after a month
+    setHidden(keep); localStorage.setItem('berth.home.hidden', JSON.stringify(keep))
+  }
+  const [folded, setFolded] = useState(() => localStorage.getItem('berth.home.folded') === '1')
+  const fold = (v: boolean) => { setFolded(v); localStorage.setItem('berth.home.folded', v ? '1' : '0') }
   const things: Thing[] = []
   for (const a of (alerts.data?.items ?? []).filter((x) => x.state === 'firing').slice(0, 5)) {
-    things.push({ key: 'a' + a.id, tone: a.severity === 'critical' ? 'bad' : 'warn', icon: a.severity === 'critical' ? <CircleX className="size-[18px]" /> : <BadgeAlert className="size-[18px]" />,
+    things.push({ key: 'a' + a.id + ':' + (a.last_at ?? a.count ?? ''), tone: a.severity === 'critical' ? 'bad' : 'warn', icon: a.severity === 'critical' ? <CircleX className="size-[18px]" /> : <BadgeAlert className="size-[18px]" />,
       title: a.title + (a.host && a.host !== 'local' ? ' · ' + a.host : ''), detail: a.message, to: hostPath(host, 'monitor'), action: t('home.look') })
   }
   if ((sb.data?.pending ?? 0) > 0) {
@@ -82,12 +91,21 @@ export function Todo() {
       title: t('home.cert_expiring', { name: c.info.domains[0] ?? c.name, n: Math.max(0, daysLeft(c.info.not_after)) }), to: hostPath(host, 'sites/certs'), action: t('home.look') })
   }
   if (!alerts.data) return <div className="mb-7 h-6" />
+  const shown = things.filter((x) => !hidden[x.key])
+  const hiddenN = things.length - shown.length
   if (things.length === 0) return <p className="mb-7 text-mute">{t('home.all_good')}</p>
   return (
-    <div className="mb-7">
-      <p className="mb-3 text-mute">{t('home.n_things', { n: things.length })}</p>
-      <div className="space-y-2">
-        {things.map((x) => (
+    <div className="mb-7" data-home-todo>
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <p className="text-mute">{shown.length ? t('home.n_things', { n: shown.length }) : t('home.all_hidden', { n: hiddenN })}</p>
+        <span className="ml-auto flex gap-3 text-[12.5px]">
+          {hiddenN > 0 && <button type="button" className="text-mute hover:text-fg" onClick={() => saveHidden({})}>{t('home.show_hidden', { n: hiddenN })}</button>}
+          {shown.length > 1 && !folded && <button type="button" className="text-mute hover:text-fg" onClick={() => saveHidden({ ...hidden, ...Object.fromEntries(shown.map((x) => [x.key, Date.now()])) })}>{t('home.hide_all')}</button>}
+          {shown.length > 0 && <button type="button" className="text-acc hover:underline" onClick={() => fold(!folded)} aria-expanded={!folded}>{folded ? t('home.unfold') : t('home.fold')}</button>}
+        </span>
+      </div>
+      {!folded && <div className="space-y-2">
+        {shown.map((x) => (
           <div key={x.key} className={cx('flex items-center gap-3 rounded-xl px-3.5 py-2.5', x.tone === 'bad' ? 'bg-[color-mix(in_srgb,var(--bad)_11%,var(--card))]' : 'bg-[color-mix(in_srgb,var(--warn)_11%,var(--card))]')}>
             <span className={x.tone === 'bad' ? 'text-bad' : 'text-warn'}>{x.icon}</span>
             <div className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-3">
@@ -95,9 +113,11 @@ export function Todo() {
               {x.detail && <span className="block truncate text-[12.5px] text-mute sm:inline">{x.detail}</span>}
             </div>
             <Link to={x.to} className="shrink-0 rounded-[9px] border border-line bg-card px-3 py-1 text-[13px] hover:border-mute">{x.action}</Link>
+            <button type="button" className="shrink-0 rounded-md p-1 text-mute hover:bg-soft hover:text-fg" aria-label={t('home.hide_one')} title={t('home.hide_one')}
+              onClick={() => saveHidden({ ...hidden, [x.key]: Date.now() })}><X className="size-4" /></button>
           </div>
         ))}
-      </div>
+      </div>}
     </div>
   )
 }

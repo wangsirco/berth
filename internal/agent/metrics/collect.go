@@ -4,6 +4,7 @@ package metrics
 
 import (
 	"bufio"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -371,4 +372,23 @@ func (s *Sampler) sample() {
 	}
 	s.prevCPU, s.prevPer, s.prevNet, s.prevR, s.prevW, s.prevAt = all, per, netNow, r, w, now
 	s.last = h
+}
+
+// MarshalJSON sends empty lists as [] rather than null (the first sample has no network
+// rates yet; a box may have no temperature sensors), so readers can always loop over them.
+func (h Host) MarshalJSON() ([]byte, error) {
+	type plain Host
+	if h.PerCPU == nil {
+		h.PerCPU = []float64{}
+	}
+	if h.Disks == nil {
+		h.Disks = []Disk{}
+	}
+	if h.Net == nil {
+		h.Net = []Iface{}
+	}
+	if h.Temps == nil {
+		h.Temps = []Temp{}
+	}
+	return json.Marshal(plain(h))
 }

@@ -17,6 +17,7 @@ import { StatusBar } from './StatusBar'
 import { NameBanners } from '@/components/access/MainName'
 import { FirewallPending } from './FirewallPending'
 import { TaskDrawer } from './TaskDrawer'
+import { ErrorBoundary } from '../ui/ErrorBoundary'
 import { Sidebar } from './Sidebar'
 import { SideFrame } from './SideFrame'
 import { onRequest as onTerminalRequest } from '@/pages/terminal/store'
@@ -70,7 +71,7 @@ export function Shell() {
               ? hosts.data && <Empty title={t('shell.no_host', { host })} action={<Button onClick={() => nav('/local/overview')}>{t('shell.to_local')}</Button>} />
               : <><NameBanners /><FirewallPending host={host} />{user?.needs_2fa && (user.passkeys_elsewhere?.length
                 ? <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-[var(--radius-box)] border border-bad bg-bad/10 px-3.5 py-2.5 text-[13px]" data-passkey-here-banner><b>{t('pub.banner_here', { here: user.here ?? '' })}</b><span className="text-mute">{t('pub.banner_here_d', { names: user.passkeys_elsewhere.join('、') })}</span><Button size="sm" variant="primary" className="ml-auto" onClick={() => nav('/account?passkey=add')}>{t('pub.banner_here_btn')}</Button></div>
-                : <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-[var(--radius-box)] border border-bad bg-bad/10 px-3.5 py-2.5 text-[13px]"><b>{t('pub.banner')}</b><span className="text-mute">{t('pub.banner_d')}</span><Button size="sm" variant="primary" className="ml-auto" onClick={() => nav('/account')}>{t('pub.banner_btn')}</Button></div>)}<PageTitle /><Suspense key={loc.pathname.split('/').slice(0, 3).join('/')} fallback={<PageLoading />}><Outlet /></Suspense></>}</main>
+                : <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-[var(--radius-box)] border border-bad bg-bad/10 px-3.5 py-2.5 text-[13px]"><b>{t('pub.banner')}</b><span className="text-mute">{t('pub.banner_d')}</span><Button size="sm" variant="primary" className="ml-auto" onClick={() => nav('/account')}>{t('pub.banner_btn')}</Button></div>)}<PageTitle /><ErrorBoundary inline key={'eb' + loc.pathname}><Suspense key={loc.pathname.split('/').slice(0, 3).join('/')} fallback={<PageLoading />}><Outlet /></Suspense></ErrorBoundary></>}</main>
           </div>
         </div>
         <Drawer open={menu} onOpenChange={setMenu} side="left" title={t('shell.nav')} className="bg-soft">
@@ -78,7 +79,7 @@ export function Shell() {
         </Drawer>
         <Tour />
         <StatusBar onTasks={() => setTasks(true)} onPending={() => nav(hostPath(host, 'audit?status=pending_approval'))} />
-        <TaskDrawer open={tasks} onOpenChange={setTasks} focus={focusTask} />
+        <ErrorBoundary inline><TaskDrawer open={tasks} onOpenChange={setTasks} focus={focusTask} /></ErrorBoundary>
         <CommandPalette open={palette} onOpenChange={setPalette} />
         <AiDrawer />
         <Drawer open={term} onOpenChange={setTerm} side="bottom" title={t('shell.terminal')}>

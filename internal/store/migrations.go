@@ -376,4 +376,22 @@ var migrations = []string{
 	// Telegram 渠道是否允许在机器人里操作
 	`ALTER TABLE notify_channels ADD COLUMN prefs TEXT NOT NULL DEFAULT '{}';
 	 UPDATE notify_channels SET categories = json_insert(categories, '$[#]', 'changes') WHERE json_valid(categories) AND categories NOT LIKE '%"changes"%'`,
+	// v59: 网站自己的数据库（建站时一起建的），概览里显示连接信息；密码加密保存
+	`CREATE TABLE site_dbs (host TEXT NOT NULL, site_id INTEGER NOT NULL, instance INTEGER NOT NULL, name TEXT NOT NULL, user TEXT NOT NULL,
+		pass_enc BLOB, addr TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(host, site_id, name))`,
+	// v60: 搜索引擎和 AI 主动推送：账号（Google 服务账号、百度令牌，加密）、按规则匹配网站、
+	// 每个网站发现到的网址（各渠道推送过的时间）、推送记录
+	`CREATE TABLE seo_accounts (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, secret_enc BLOB NOT NULL,
+		meta TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);
+	 CREATE TABLE seo_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+		match TEXT NOT NULL DEFAULT '{}', channels TEXT NOT NULL DEFAULT '{}', every_hours INTEGER NOT NULL DEFAULT 24,
+		last_run INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+	 CREATE TABLE seo_sites (host TEXT NOT NULL, site_id INTEGER NOT NULL, domain TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
+		sitemap_url TEXT NOT NULL DEFAULT '', urls INTEGER NOT NULL DEFAULT 0, llms INTEGER NOT NULL DEFAULT 0,
+		checked_at INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', PRIMARY KEY(host, site_id));
+	 CREATE TABLE seo_urls (host TEXT NOT NULL, site_id INTEGER NOT NULL, url TEXT NOT NULL, lastmod TEXT NOT NULL DEFAULT '',
+		seen_at INTEGER NOT NULL, changed_at INTEGER NOT NULL, pushed TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(host, site_id, url));
+	 CREATE TABLE seo_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, host TEXT NOT NULL, site_id INTEGER NOT NULL,
+		domain TEXT NOT NULL, channel TEXT NOT NULL, count INTEGER NOT NULL, ok INTEGER NOT NULL, detail TEXT NOT NULL DEFAULT '');
+	 CREATE INDEX seo_log_ts ON seo_log(ts)`,
 }

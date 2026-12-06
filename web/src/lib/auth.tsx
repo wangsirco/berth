@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { get, post, setCsrf, setUnauthorizedHandler } from './api'
 import type { User } from './types'
+import { setConfirmLevel } from '@/components/change/ChangeDialog'
 
-type Me = User & { csrf: string }
+type Me = User & { csrf: string; confirm_level?: string }
 const Ctx = createContext<{ user: User | null; loading: boolean; refresh: () => Promise<void>; signedIn: (u: User, csrf: string) => void; logout: () => Promise<void> }>({
   user: null, loading: true, refresh: async () => {}, signedIn: () => {}, logout: async () => {},
 })
@@ -14,6 +15,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const me = await get<Me>('/api/v1/me')
       setCsrf(me.csrf)
+      setConfirmLevel(me.confirm_level)
       setUser(me)
     } catch {
       setUser(null)

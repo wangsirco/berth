@@ -85,7 +85,10 @@ func (a *App) handleSummary(w http.ResponseWriter, r *http.Request) {
 	a.db.QueryRow(`SELECT COUNT(*) FROM bans WHERE host=? AND revoked_at=0 AND (expires_at=0 OR expires_at>?)`, host, now.Unix()).Scan(&bans)
 	a.db.QueryRow(`SELECT COALESCE(SUM(count),0) FROM auth_failures WHERE host=? AND ts>=?`, host, since).Scan(&fails)
 	a.db.QueryRow(`SELECT COUNT(*) FROM waf_events WHERE host=? AND ts>=? AND blocked=1`, host, since).Scan(&waf)
-	out["security"] = map[string]int{"bans": bans, "auth_failures": fails, "waf_blocked": waf}
+	var surges, attacks int
+	a.db.QueryRow(`SELECT COUNT(*) FROM sec_alerts WHERE host=? AND ts>=? AND level='surge'`, host, since).Scan(&surges)
+	a.db.QueryRow(`SELECT COUNT(*) FROM sec_alerts WHERE host=? AND ts>=? AND level='attack'`, host, since).Scan(&attacks)
+	out["security"] = map[string]int{"bans": bans, "auth_failures": fails, "waf_blocked": waf, "surges": surges, "attacks": attacks}
 
 	var expiring int
 	a.db.QueryRow(`SELECT COUNT(*) FROM certs WHERE not_after < ?`, now.Add(14*24*time.Hour).Unix()).Scan(&expiring)

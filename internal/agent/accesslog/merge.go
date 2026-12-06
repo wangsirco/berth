@@ -56,6 +56,9 @@ func (m *Minute) Merge(o *Minute) {
 	m.Paths = Top(addMap(m.Paths, o.Paths), 200)
 	m.Refs = Top(addMap(m.Refs, o.Refs), 200)
 	m.ScanPaths = Top(addMap(m.ScanPaths, o.ScanPaths), 100)
+	if len(m.Exposed) < 20 {
+		m.Exposed = append(m.Exposed, o.Exposed[:min(len(o.Exposed), 20-len(m.Exposed))]...)
+	}
 	m.Slow = append(m.Slow, o.Slow...)
 	if len(m.Slow) > 20 {
 		sort.Slice(m.Slow, func(i, j int) bool { return m.Slow[i].TS > m.Slow[j].TS })

@@ -125,6 +125,7 @@ func (a *App) renderWith(host string, s *Site, del bool) (before, after []byte, 
 	pctx, pcancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer pcancel()
 	a.applyPolicies(pctx, host, cur)
+	a.applySEO(host, cur)
 	before, err = caddycfg.Render(append([]Site{}, cur...), env)
 	if err != nil {
 		before = nil // the current state may reference something since deleted; show no diff base
@@ -158,6 +159,7 @@ func (a *App) renderWith(host string, s *Site, del bool) (before, after []byte, 
 		next = append(next, *s)
 	}
 	a.applyPolicies(pctx, host, next)
+	a.applySEO(host, next)
 	after, err = caddycfg.Render(next, env)
 	if err != nil {
 		var p *caddycfg.Problem

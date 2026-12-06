@@ -527,7 +527,7 @@ func (a *App) wharfInTicket(w http.ResponseWriter, r *http.Request) {
 			base, via = a.nameURL(a.mainPublic()), "public"
 		}
 	}
-	base = firstNonEmpty(base, a.publicURL(), panelBase(r))
+	base = firstNonEmpty(base, a.openedURL(), panelBase(r))
 	writeJSON(w, 200, map[string]string{"url": base + "/sso/wharf?t=" + t, "via": via})
 }
 
@@ -605,7 +605,7 @@ func (a *App) urlToward(host string) string {
 
 type wharfPend struct {
 	URL, FP, Code, Base, Origin, User, Mode string
-	At, UID                           int64
+	At, UID                                 int64
 }
 
 func (a *App) wharfPending() wharfPend {
@@ -622,7 +622,7 @@ func (a *App) finishWharfPair(ctx context.Context, state, code string, actor cha
 		return wharfapi.ExchangeResult{}, errs.New(400, "wharf.bad_code")
 	}
 	a.setSetting("wharf.pending", "")
-	return a.completeWharfPair(ctx, pend.URL, pend.FP, firstNonEmpty(pend.Base, a.publicURL(), fallbackBase), code, actor, linkMode(pend.Mode))
+	return a.completeWharfPair(ctx, pend.URL, pend.FP, firstNonEmpty(pend.Base, a.openedURL(), fallbackBase), code, actor, linkMode(pend.Mode))
 }
 
 // completeWharfPair trades Wharf's one-time code for its token and hands Wharf Berth's own

@@ -81,6 +81,7 @@ export default function Rules() {
         <span className="flex items-center gap-2"><b>{t('secu.attack_preset')}</b>
           <Segmented value={presets.data?.attack ?? 'tighten'} onChange={(v) => manage && run('sec.preset.apply', { preset: 'attack:' + v }, { host })} options={['notify', 'tighten', 'tighten_cf'].map((v) => ({ value: v, label: t('secu.ap_' + v) }))} /></span>
       </div>
+      <AttackPlan preset={presets.data?.attack ?? 'tighten_cf'} />
       <p className="text-[12.5px] text-mute">{t('secu.layers_hint')}</p>
       {problem('nobody').map((x, i) => <Notice key={'n' + i} tone="bad">{t('secu.pr_nobody', { name: p.objects.find((o) => o.id === x.object)?.name ?? x.object ?? '' })}</Notice>)}
       {problem('duplicate').map((x, i) => (
@@ -407,5 +408,36 @@ export function ObjectSecurity({ object: objectId, app, name }: { object?: strin
       </div>
       {preset && <PresetDialog object={{ id: o.id, name, preset: o.preset }} home={home.data?.home_country ?? ''} onClose={() => setPreset(false)} />}
     </Box>
+  )
+}
+
+// AttackPlan: what happens in a traffic flood, in proportion to its size — and, without
+// Cloudflare in front, what the edge on this machine can and cannot do about it.
+function AttackPlan({ preset }: { preset: string }) {
+  const t = useT()
+  const { host } = useHost()
+  const d = useApi<{ factor: number; cloudflare: { connected: boolean; covered: string[]; uncovered: string[] } }>(`/api/v1/hosts/${host}/security/attack`, [host])
+  if (!d.data) return null
+  const cf = d.data.cloudflare
+  const wantCF = preset === 'tighten_cf'
+  return (
+    <div className="space-y-2" data-attack-plan>
+      <div className="rounded-md border border-line px-4 py-3 text-[12.5px]">
+        <div className="mb-1.5 font-semibold text-[13px]">{t('secu.plan_title')}</div>
+        <ul className="space-y-1 text-mute">
+          <li>🟡 {t('secu.plan_surge')}</li>
+          <li>🔴 {t(preset === 'notify' ? 'secu.plan_attack_notify' : wantCF ? 'secu.plan_attack_cf' : 'secu.plan_attack', { n: d.data.factor })}</li>
+          <li>↩︎ {t('secu.plan_after')}</li>
+        </ul>
+      </div>
+      {wantCF && !cf.connected && cf.uncovered.length > 0 && (
+        <Notice tone="warn">
+          {t('secu.cf_missing')} <Link className="text-acc hover:underline" to={hostPath(host, 'cloudflare')}>{t('secu.cf_connect')}</Link>
+        </Notice>
+      )}
+      {wantCF && cf.connected && cf.uncovered.length > 0 && (
+        <Notice tone="warn">{t('secu.cf_partial', { sites: cf.uncovered.slice(0, 5).join('、') + (cf.uncovered.length > 5 ? ` +${cf.uncovered.length - 5}` : '') })}</Notice>
+      )}
+    </div>
   )
 }

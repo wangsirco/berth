@@ -56,7 +56,14 @@ var settingDefs = map[string]settingDef{
 		}
 		return nil
 	}},
-	"access.public":     {validate: boolSetting},
+	"access.public": {validate: boolSetting},
+	// how often changes open the preview before they run: strict, standard (default), relaxed
+	"ui.confirm": {validate: func(v string) error {
+		if v != "" && v != "strict" && v != "standard" && v != "relaxed" {
+			return errs.New(400, "params.enum", "name", "ui.confirm", "allowed", "strict, standard, relaxed")
+		}
+		return nil
+	}},
 	"panel.lan_host":    {validate: validLanHost},
 	"panel.public_host": {validate: validPublicHost},
 	"access.names": {validate: func(v string) error {
@@ -154,6 +161,8 @@ func init() {
 				}
 				if strings.HasPrefix(k, "access.") {
 					risk = change.RiskHigh // can lock people out
+				} else if k == "ui.confirm" && risk == change.RiskLow {
+					risk = change.RiskMedium // fewer looks before changes run, for everyone
 				}
 				before.WriteString(k + " = " + a.setting(k) + "\n")
 				after.WriteString(k + " = " + p.Values[k] + "\n")

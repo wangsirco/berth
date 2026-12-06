@@ -194,7 +194,7 @@ func Render(sites []Site, env Env) ([]byte, error) {
 
 	servers := obj{}
 	if len(httpsRoutes) > 0 || len(httpRoutes) == 0 {
-		srv := obj{"listen": []string{":443"}, "routes": nonNil(httpsRoutes), "protocols": []string{"h1", "h2", "h3"}, "errors": obj{"routes": errorRoutes()}}
+		srv := obj{"listen": []string{":443"}, "routes": nonNil(httpsRoutes), "protocols": []string{"h1", "h2", "h3"}, "errors": obj{"routes": errorRoutes()}, "named_routes": obj{WelcomeRoute: welcomeNamedRoute()}}
 		if len(loggerNames) > 0 {
 			srv["logs"] = obj{"logger_names": loggerNames}
 		}
@@ -225,7 +225,7 @@ func Render(sites []Site, env Env) ([]byte, error) {
 		servers["https"] = srv
 	}
 	if len(httpRoutes) > 0 {
-		srv := obj{"listen": []string{":80"}, "routes": httpRoutes, "errors": obj{"routes": errorRoutes()}}
+		srv := obj{"listen": []string{":80"}, "routes": httpRoutes, "errors": obj{"routes": errorRoutes()}, "named_routes": obj{WelcomeRoute: welcomeNamedRoute()}}
 		if len(httpLoggerNames) > 0 {
 			srv["logs"] = obj{"logger_names": httpLoggerNames}
 		}
@@ -529,7 +529,9 @@ func inner(s Site, env Env) []any {
 			r = append(r, obj{"match": m, "handle": []any{obj{"handler": "static_response", "status_code": code, "body": p.Body}}, "terminal": true})
 		}
 	}
-	// 7. request headers and the target
+	// 7. what the search-engine push serves (key file, generated sitemap, llms.txt)
+	r = append(r, seoRoutes(s, env)...)
+	// 8. request headers and the target
 	var final []any
 	if req := headerOps(o.ReqHeaders); len(req) > 0 {
 		final = append(final, obj{"handler": "headers", "request": req})
@@ -556,6 +558,7 @@ func inner(s Site, env Env) []any {
 			r = append(r, obj{"match": []any{obj{"file": obj{"root": root, "try_files": []string{"{http.request.uri.path}", "{http.request.uri.path}/", "/index.html"}}}},
 				"handle": []any{obj{"handler": "rewrite", "uri": "{http.matchers.file.relative}"}}})
 		}
+		r = append(r, welcomeIfEmpty(root))
 		final = append(final, obj{"handler": "file_server", "root": root})
 	case "php":
 		// what Caddy's php_fastcgi does: directories get a slash, anything that is not a file
@@ -571,6 +574,7 @@ func inner(s Site, env Env) []any {
 			fcgiRoot += "/" + t.RootSub
 		}
 		r = append(r, obj{"handle": []any{obj{"handler": "vars", "root": root}}})
+		r = append(r, welcomeIfEmpty(root))
 		r = append(r, obj{"match": []any{obj{"file": obj{"try_files": []string{"{http.request.uri.path}/index.php"}}, "not": []any{obj{"path": []string{"*/"}}}}},
 			"handle": []any{obj{"handler": "static_response", "status_code": 308, "headers": obj{"Location": []string{"{http.request.orig_uri.path}/"}}}}, "terminal": true})
 		r = append(r, obj{"match": []any{obj{"file": obj{"try_files": []string{"{http.request.uri.path}", "{http.request.uri.path}/index.php", "index.php"}, "split_path": []string{".php"}}}},

@@ -50,7 +50,7 @@ type Event struct {
 	Task *TaskView `json:"task,omitempty"`
 	ID   string    `json:"id,omitempty"`
 	Seq  int       `json:"seq,omitempty"`
-	Line string    `json:"line,omitempty"`
+	Line string    `json:"line"` // always sent: a blank line is still a line
 }
 
 type RunFunc func(env change.Env) (any, *change.UndoRecipe, error)

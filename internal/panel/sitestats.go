@@ -64,8 +64,13 @@ func (a *App) collectStats(ctx context.Context, host string) error {
 	}
 	defer tx.Rollback()
 	ids := a.siteIDsByKey(host)
+	var exposed []siteExposure
 	for _, m := range b.Minutes {
 		a.ingestSources(tx, host, ids, m) // who came (security); takes the per-address part off
+		for _, e := range m.Exposed {
+			exposed = append(exposed, siteExposure{site: m.Site, Exposure: e})
+		}
+		m.Exposed = nil // reported below, not kept with the statistics
 		if err := mergeStat(tx, "site_stats_min", host, m.Site, m.TS, m, false); err != nil {
 			return err
 		}
@@ -77,7 +82,13 @@ func (a *App) collectStats(ctx context.Context, host string) error {
 		host, b.Boot, b.Seq); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if len(exposed) > 0 {
+		go a.reportExposures(host, exposed)
+	}
+	return nil
 }
 
 // mergeStat adds m into the row (host, site, ts). Minute rows drop the registers.

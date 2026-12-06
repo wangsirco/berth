@@ -1,0 +1,137 @@
+package caddycfg
+
+// The words on the pages visitors see (error pages and the "site just created" page), in
+// the languages the page offers. The page picks the visitor's browser language and has a
+// switcher; English is what shows without JavaScript.
+
+// pageLangs: the order of the switcher. Each is [code, name in its own language].
+var pageLangs = [][2]string{
+	{"en", "English"}, {"zh-CN", "简体中文"}, {"zh-TW", "繁體中文"}, {"ja", "日本語"}, {"ko", "한국어"},
+	{"de", "Deutsch"}, {"fr", "Français"}, {"es", "Español"}, {"pt", "Português"}, {"ru", "Русский"},
+}
+
+// pageUI: the small words around the message.
+var pageUI = map[string][3]string{ // language, request id, powered by
+	"en":    {"Language", "Request", "Powered by Berth, an open-source server panel"},
+	"zh-CN": {"语言", "请求编号", "由 Berth 开源服务器面板驱动"},
+	"zh-TW": {"語言", "請求編號", "由 Berth 開源伺服器面板驅動"},
+	"ja":    {"言語", "リクエスト", "オープンソースのサーバーパネル Berth で動作しています"},
+	"ko":    {"언어", "요청", "오픈 소스 서버 패널 Berth로 운영됩니다"},
+	"de":    {"Sprache", "Anfrage", "Betrieben mit Berth, einem quelloffenen Server-Panel"},
+	"fr":    {"Langue", "Requête", "Propulsé par Berth, un panneau serveur open source"},
+	"es":    {"Idioma", "Solicitud", "Funciona con Berth, un panel de servidor de código abierto"},
+	"pt":    {"Idioma", "Pedido", "Feito com Berth, um painel de servidor de código aberto"},
+	"ru":    {"Язык", "Запрос", "Работает на Berth — открытой панели управления сервером"},
+}
+
+// pageText[page][language] = title, message
+var pageText = map[string]map[string][2]string{
+	"welcome": {
+		"en":    {"This site is just getting started", "The site has been created, but its owner has not put anything here yet. Please check back a little later."},
+		"zh-CN": {"网站刚刚建好", "这个网站已经创建，站长还没来得及放上内容。请稍后再来看看。"},
+		"zh-TW": {"網站剛剛建好", "這個網站已經建立，站長還沒來得及放上內容。請稍後再來看看。"},
+		"ja":    {"サイトを準備中です", "サイトは作成されましたが、まだコンテンツがありません。しばらくしてから再度アクセスしてください。"},
+		"ko":    {"사이트를 준비하고 있습니다", "사이트가 만들어졌지만 아직 내용이 없습니다. 잠시 후 다시 방문해 주세요."},
+		"de":    {"Diese Website entsteht gerade", "Die Website wurde eingerichtet, aber noch nicht mit Inhalten gefüllt. Bitte schauen Sie etwas später wieder vorbei."},
+		"fr":    {"Ce site vient d'être créé", "Le site existe, mais son propriétaire n'y a encore rien publié. Revenez un peu plus tard."},
+		"es":    {"Este sitio acaba de crearse", "El sitio ya existe, pero su responsable todavía no ha publicado contenido. Vuelve a visitarlo más tarde."},
+		"pt":    {"Este site acabou de ser criado", "O site já existe, mas o responsável ainda não publicou conteúdo. Volte um pouco mais tarde."},
+		"ru":    {"Сайт только что создан", "Сайт уже работает, но владелец ещё не разместил на нём содержимое. Загляните немного позже."},
+	},
+	"stopped": {
+		"en":    {"This site is paused", "The owner has paused this site for now. Please come back later."},
+		"zh-CN": {"网站暂停访问", "这个网站已被管理员暂时停用，请稍后再来。"},
+		"zh-TW": {"網站暫停存取", "這個網站已被管理員暫時停用，請稍後再來。"},
+		"ja":    {"サイトは一時停止中です", "管理者がこのサイトを一時的に停止しています。後ほどお越しください。"},
+		"ko":    {"사이트가 일시 중지되었습니다", "관리자가 이 사이트를 잠시 중지했습니다. 나중에 다시 방문해 주세요."},
+		"de":    {"Diese Website ist pausiert", "Der Betreiber hat diese Website vorübergehend angehalten. Bitte versuchen Sie es später erneut."},
+		"fr":    {"Ce site est en pause", "Le propriétaire a mis ce site en pause. Revenez plus tard."},
+		"es":    {"Este sitio está en pausa", "El responsable ha pausado este sitio por ahora. Vuelve más tarde."},
+		"pt":    {"Este site está pausado", "O responsável pausou este site por enquanto. Volte mais tarde."},
+		"ru":    {"Сайт приостановлен", "Владелец временно отключил этот сайт. Загляните позже."},
+	},
+	"403": {
+		"en":    {"Access blocked", "This site's security rules stopped your request. If you think this is a mistake, send the request ID below to the site's owner."},
+		"zh-CN": {"访问被拦截", "你的请求被这个网站的安全规则拦下了。如果你认为这是误会，请把下面的请求编号告诉网站管理员。"},
+		"zh-TW": {"存取被攔截", "你的請求被這個網站的安全規則攔下了。如果你認為這是誤會，請把下面的請求編號告訴網站管理員。"},
+		"ja":    {"アクセスがブロックされました", "このサイトのセキュリティルールによりリクエストが拒否されました。誤りだと思われる場合は、下のリクエスト ID をサイト管理者にお知らせください。"},
+		"ko":    {"접근이 차단되었습니다", "이 사이트의 보안 규칙이 요청을 차단했습니다. 오류라고 생각되면 아래 요청 ID를 사이트 관리자에게 알려 주세요."},
+		"de":    {"Zugriff blockiert", "Die Sicherheitsregeln dieser Website haben Ihre Anfrage gestoppt. Falls das ein Irrtum ist, senden Sie die Anfrage-ID unten an den Betreiber."},
+		"fr":    {"Accès bloqué", "Les règles de sécurité de ce site ont bloqué votre requête. Si vous pensez qu'il s'agit d'une erreur, transmettez l'identifiant ci-dessous au propriétaire du site."},
+		"es":    {"Acceso bloqueado", "Las reglas de seguridad de este sitio detuvieron tu solicitud. Si crees que es un error, envía el identificador de abajo al responsable del sitio."},
+		"pt":    {"Acesso bloqueado", "As regras de segurança deste site bloquearam o seu pedido. Se acha que é um engano, envie o identificador abaixo ao responsável pelo site."},
+		"ru":    {"Доступ заблокирован", "Правила безопасности сайта остановили ваш запрос. Если это ошибка, сообщите владельцу сайта номер запроса ниже."},
+	},
+	"404": {
+		"en":    {"Page not found", "The page you are looking for is not here. It may have moved, been removed, or the link may be wrong."},
+		"zh-CN": {"页面不存在", "你要找的页面不在这里：可能已经删除、改了地址，或者链接写错了。"},
+		"zh-TW": {"頁面不存在", "你要找的頁面不在這裡：可能已經刪除、改了網址，或者連結寫錯了。"},
+		"ja":    {"ページが見つかりません", "お探しのページはここにはありません。移動または削除されたか、リンクが間違っている可能性があります。"},
+		"ko":    {"페이지를 찾을 수 없습니다", "찾으시는 페이지가 없습니다. 이동되었거나 삭제되었거나 링크가 잘못되었을 수 있습니다."},
+		"de":    {"Seite nicht gefunden", "Die gesuchte Seite ist nicht hier. Sie wurde vielleicht verschoben oder entfernt, oder der Link ist falsch."},
+		"fr":    {"Page introuvable", "La page que vous cherchez n'est pas ici. Elle a peut-être été déplacée ou supprimée, ou le lien est erroné."},
+		"es":    {"Página no encontrada", "La página que buscas no está aquí. Puede que se haya movido o eliminado, o que el enlace sea incorrecto."},
+		"pt":    {"Página não encontrada", "A página que procura não está aqui. Pode ter sido movida ou removida, ou o link pode estar errado."},
+		"ru":    {"Страница не найдена", "Такой страницы здесь нет. Возможно, её перенесли или удалили, либо ссылка неверна."},
+	},
+	"429": {
+		"en":    {"Too many requests", "You have sent too many requests in a short time. Please wait a moment and try again."},
+		"zh-CN": {"请求太频繁", "短时间内的访问次数太多了，请稍等一会儿再试。"},
+		"zh-TW": {"請求太頻繁", "短時間內的存取次數太多了，請稍等一會兒再試。"},
+		"ja":    {"リクエストが多すぎます", "短時間にリクエストが集中しました。少し待ってから再度お試しください。"},
+		"ko":    {"요청이 너무 많습니다", "짧은 시간에 요청이 너무 많았습니다. 잠시 후 다시 시도해 주세요."},
+		"de":    {"Zu viele Anfragen", "Sie haben in kurzer Zeit zu viele Anfragen gesendet. Bitte warten Sie einen Moment und versuchen Sie es erneut."},
+		"fr":    {"Trop de requêtes", "Vous avez envoyé trop de requêtes en peu de temps. Patientez un instant puis réessayez."},
+		"es":    {"Demasiadas solicitudes", "Has enviado demasiadas solicitudes en poco tiempo. Espera un momento y vuelve a intentarlo."},
+		"pt":    {"Pedidos a mais", "Enviou demasiados pedidos em pouco tempo. Aguarde um momento e tente novamente."},
+		"ru":    {"Слишком много запросов", "Вы отправили слишком много запросов за короткое время. Подождите немного и попробуйте снова."},
+	},
+	"502": {
+		"en":    {"The site is not answering", "The application behind this site is not responding; it may be restarting. Please refresh in a little while."},
+		"zh-CN": {"网站暂时打不开", "网站后面的程序没有响应，可能正在重启或维护。请过一会儿刷新试试。"},
+		"zh-TW": {"網站暫時打不開", "網站後面的程式沒有回應，可能正在重新啟動或維護。請過一會兒重新整理試試。"},
+		"ja":    {"サイトが応答していません", "このサイトのアプリケーションが応答していません。再起動中の可能性があります。しばらくしてから再読み込みしてください。"},
+		"ko":    {"사이트가 응답하지 않습니다", "이 사이트의 애플리케이션이 응답하지 않습니다. 재시작 중일 수 있습니다. 잠시 후 새로 고침해 주세요."},
+		"de":    {"Die Website antwortet nicht", "Die Anwendung hinter dieser Website reagiert nicht, vielleicht startet sie gerade neu. Bitte laden Sie die Seite gleich noch einmal."},
+		"fr":    {"Le site ne répond pas", "L'application derrière ce site ne répond pas ; elle redémarre peut-être. Actualisez la page dans un instant."},
+		"es":    {"El sitio no responde", "La aplicación de este sitio no responde; puede que se esté reiniciando. Actualiza la página en un rato."},
+		"pt":    {"O site não está a responder", "A aplicação por trás deste site não responde; pode estar a reiniciar. Atualize a página daqui a pouco."},
+		"ru":    {"Сайт не отвечает", "Приложение этого сайта не отвечает — возможно, оно перезапускается. Обновите страницу чуть позже."},
+	},
+	"504": {
+		"en":    {"The site took too long", "The application behind this site took too long to answer. Please refresh in a little while."},
+		"zh-CN": {"网站响应超时", "网站后面的程序太久没有回应，请过一会儿刷新试试。"},
+		"zh-TW": {"網站回應逾時", "網站後面的程式太久沒有回應，請過一會兒重新整理試試。"},
+		"ja":    {"応答がタイムアウトしました", "このサイトのアプリケーションの応答に時間がかかりすぎました。しばらくしてから再読み込みしてください。"},
+		"ko":    {"응답 시간이 초과되었습니다", "이 사이트의 애플리케이션이 너무 오래 응답하지 않았습니다. 잠시 후 새로 고침해 주세요."},
+		"de":    {"Zeitüberschreitung", "Die Anwendung hinter dieser Website hat zu lange gebraucht. Bitte laden Sie die Seite gleich noch einmal."},
+		"fr":    {"Délai dépassé", "L'application derrière ce site a mis trop de temps à répondre. Actualisez la page dans un instant."},
+		"es":    {"El sitio tardó demasiado", "La aplicación de este sitio tardó demasiado en responder. Actualiza la página en un rato."},
+		"pt":    {"O site demorou demasiado", "A aplicação por trás deste site demorou demasiado a responder. Atualize a página daqui a pouco."},
+		"ru":    {"Сайт отвечает слишком долго", "Приложение этого сайта слишком долго не отвечало. Обновите страницу чуть позже."},
+	},
+	"503": {
+		"en":    {"Temporarily unavailable", "The site is under maintenance or not deployed yet. Please come back later."},
+		"zh-CN": {"暂时不可用", "网站正在维护或者还没有部署完成，请稍后再来。"},
+		"zh-TW": {"暫時無法使用", "網站正在維護或者還沒有部署完成，請稍後再來。"},
+		"ja":    {"一時的に利用できません", "サイトはメンテナンス中か、まだ公開されていません。後ほどお越しください。"},
+		"ko":    {"일시적으로 이용할 수 없습니다", "사이트가 점검 중이거나 아직 배포되지 않았습니다. 나중에 다시 방문해 주세요."},
+		"de":    {"Vorübergehend nicht verfügbar", "Die Website wird gewartet oder ist noch nicht fertig eingerichtet. Bitte versuchen Sie es später erneut."},
+		"fr":    {"Temporairement indisponible", "Le site est en maintenance ou pas encore déployé. Revenez plus tard."},
+		"es":    {"No disponible por ahora", "El sitio está en mantenimiento o aún no se ha publicado. Vuelve más tarde."},
+		"pt":    {"Temporariamente indisponível", "O site está em manutenção ou ainda não foi publicado. Volte mais tarde."},
+		"ru":    {"Временно недоступно", "Сайт на обслуживании или ещё не развёрнут. Загляните позже."},
+	},
+	"500": {
+		"en":    {"Something went wrong", "The site ran into a problem handling your request. Please try again later."},
+		"zh-CN": {"网站出错了", "网站处理你的请求时出了问题，请稍后再试。"},
+		"zh-TW": {"網站出錯了", "網站處理你的請求時出了問題，請稍後再試。"},
+		"ja":    {"エラーが発生しました", "リクエストの処理中に問題が発生しました。後ほどもう一度お試しください。"},
+		"ko":    {"문제가 발생했습니다", "요청을 처리하는 중 문제가 생겼습니다. 나중에 다시 시도해 주세요."},
+		"de":    {"Etwas ist schiefgelaufen", "Beim Bearbeiten Ihrer Anfrage ist ein Problem aufgetreten. Bitte versuchen Sie es später erneut."},
+		"fr":    {"Une erreur est survenue", "Le site a rencontré un problème en traitant votre requête. Réessayez plus tard."},
+		"es":    {"Algo salió mal", "El sitio tuvo un problema al procesar tu solicitud. Inténtalo de nuevo más tarde."},
+		"pt":    {"Algo correu mal", "O site teve um problema ao processar o seu pedido. Tente novamente mais tarde."},
+		"ru":    {"Что-то пошло не так", "При обработке запроса произошла ошибка. Попробуйте позже."},
+	},
+}

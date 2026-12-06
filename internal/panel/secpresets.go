@@ -85,11 +85,11 @@ var objectPresets = []string{"public_site", "personal_site", "private_app", "int
 func machinePreset(id string) (map[string]string, bool) {
 	switch id {
 	case "relaxed":
-		return map[string]string{"security.autoban": "0", "security.stranger_all": "0", "security.attack_preset": "notify", "security.ban_score": "85"}, true
+		return map[string]string{"security.autoban": "0", "security.stranger_all": "0", "security.attack_preset": "tighten_cf", "security.ban_score": "85"}, true
 	case "standard":
-		return map[string]string{"security.autoban": "1", "security.stranger_all": "0", "security.attack_preset": "tighten", "security.ban_score": "85"}, true
+		return map[string]string{"security.autoban": "1", "security.stranger_all": "0", "security.attack_preset": "tighten_cf", "security.ban_score": "85"}, true
 	case "strict":
-		return map[string]string{"security.autoban": "1", "security.stranger_all": "1", "security.attack_preset": "tighten", "security.ban_score": "70"}, true
+		return map[string]string{"security.autoban": "1", "security.stranger_all": "1", "security.attack_preset": "tighten_cf", "security.ban_score": "70"}, true
 	}
 	return nil, false
 }
@@ -194,7 +194,7 @@ func init() {
 			var p presetIn
 			json.Unmarshal(raw, &p)
 			if strings.HasPrefix(p.Preset, "attack:") {
-				was := firstNonEmpty(a.setting("security.attack_preset"), "tighten")
+				was := a.attackPreset()
 				a.setSetting("security.attack_preset", strings.TrimPrefix(p.Preset, "attack:"))
 				return nil, &change.UndoRecipe{Kind: "sec.preset.apply", Params: mustJSON(map[string]any{"preset": "attack:" + was})}, nil
 			}
@@ -272,7 +272,7 @@ func init() {
 				out = append(out, pr{ID: id, Rules: rs, Sens: sens, Where: err2 != nil})
 			}
 			writeJSON(w, 200, map[string]any{"objects": out, "machine": firstNonEmpty(a.setting("security.machine_preset"), "standard"),
-				"attack": firstNonEmpty(a.setting("security.attack_preset"), "tighten"), "home_country": a.homeCountry()})
+				"attack": a.attackPreset(), "home_country": a.homeCountry()})
 		}))
 	})
 }

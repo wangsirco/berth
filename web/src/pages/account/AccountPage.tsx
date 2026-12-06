@@ -9,13 +9,13 @@ import { useApi } from '@/lib/hooks'
 import { Button } from '@/components/ui/Button'
 import { Field, Input, Segmented, Select, Switch } from '@/components/ui/Field'
 import { ApiError, patch, post } from '@/lib/api'
-import { useAuth } from '@/lib/auth'
+import { can, useAuth } from '@/lib/auth'
 import { LOCALES, useLocale, useT, type Locale } from '@/lib/i18n'
 import { useTheme, type Theme } from '@/lib/theme'
 import { ReauthProvider } from './reauth'
 import { DeviceList, LoginModeCard, PasskeyList, TotpSetup } from './security'
 import { SshKeys } from './SshKeys'
-import { quickMode } from '@/components/change/ChangeDialog'
+import { confirmLevel } from '@/components/change/ChangeDialog'
 
 export default function AccountPage() {
   const movedHere = new URLSearchParams(location.search).get('passkey') === 'add' // arrived from the move to the new name
@@ -141,14 +141,12 @@ function AiSettings() {
   )
 }
 
-// QuickToggle: low-risk changes run without the preview dialog (stored in this browser).
+// QuickToggle: how often changes are shown for a look first (set for the whole panel in Settings)
 function QuickToggle() {
   const t = useT()
-  const [on, setOn] = useState(quickMode())
-  return <div>
-    <Switch checked={on} onChange={(v) => { localStorage.setItem('berth.quick', v ? '1' : '0'); setOn(v) }} label={t('account.quick')} />
-    <p className="mt-1 text-[12px] text-mute">{t('account.quick_hint')}</p>
-  </div>
+  const { user } = useAuth()
+  return <p className="text-[12.5px] text-mute">{t('account.confirm_now', { level: t('confirm.' + confirmLevel()) })}
+    {can(user, 'settings.manage') && <> <Link className="text-acc hover:underline" to="/local/settings#set-confirm">{t('account.confirm_change')}</Link></>}</p>
 }
 
 // AccountInfo: who you are here — the same facts an administrator sees in the member list

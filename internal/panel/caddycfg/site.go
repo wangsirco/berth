@@ -148,6 +148,16 @@ type Options struct {
 	// Policy: the security rules from the machine, tag and object layers, combined and
 	// resolved by the panel just before rendering (never stored with the site)
 	Policy *Policy `json:"-"`
+	// SEO: what the search-engine push serves on the site (filled in just before rendering)
+	SEO *SEOServe `json:"-"`
+}
+
+// SEOServe: files the panel serves on a site for search engines and AI crawlers.
+type SEOServe struct {
+	IndexNowKey string // answered at /<key>.txt, proving the site to IndexNow
+	Dir         string // inside the container: the folder with the generated files
+	Sitemap     bool   // Dir/sitemap.xml at /sitemap.xml (only when the site has none of its own)
+	LLMs        bool   // Dir/llms.txt at /llms.txt
 }
 
 // Policy is the combined security rules of one site, ready to render. Every list in

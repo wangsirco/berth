@@ -1,10 +1,10 @@
 package tasks
 
 import (
-	"strings"
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,5 +105,13 @@ func TestCancelAndSteps(t *testing.T) {
 	}
 	if q.view("c").Status != "canceled" {
 		t.Fatal(q.view("c").Status)
+	}
+}
+
+// A blank log line must still carry "line", or the page reading it breaks.
+func TestBlankLogLineKeepsField(t *testing.T) {
+	b, _ := json.Marshal(Event{Type: "task.log", ID: "tsk_1", Seq: 3, Line: ""})
+	if !strings.Contains(string(b), `"line":""`) {
+		t.Fatalf("blank line dropped: %s", b)
 	}
 }

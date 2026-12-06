@@ -11,7 +11,7 @@ import { Dot, Empty, Row } from '../ui/Box'
 import { cx } from '../ui/cx'
 
 export function Steps({ task }: { task: TaskView }) {
-  const n = Math.max(task.steps.length, 1)
+  const n = Math.max(task.steps?.length ?? 0, 1)
   return (
     <span className="inline-flex gap-[3px]" aria-label={`${task.step + 1}/${n}`}>
       {Array.from({ length: n }, (_, i) => (
@@ -35,11 +35,11 @@ export function TaskDrawer({ open, onOpenChange, focus }: { open: boolean; onOpe
   useEffect(() => {
     setLines([])
     if (!sel) return
-    get<{ items: { seq: number; line: string }[] }>(`/api/v1/tasks/${sel}/logs`).then((r) => setLines(r.items)).catch(() => {})
+    get<{ items: { seq: number; line: string }[] }>(`/api/v1/tasks/${sel}/logs`).then((r) => setLines((r.items ?? []).map((x) => ({ seq: x.seq, line: x.line ?? '' })))).catch(() => {})
   }, [sel])
   useEvents(['task.update', 'task.log'], (type, e) => {
     if (type === 'task.update') void list.reload()
-    if (type === 'task.log' && e.id === sel) setLines((l) => (l.length && l[l.length - 1].seq >= e.seq ? l : [...l, { seq: e.seq, line: e.line }]))
+    if (type === 'task.log' && e.id === sel) setLines((l) => (l.length && l[l.length - 1].seq >= e.seq ? l : [...l, { seq: e.seq, line: e.line ?? '' }]))
   })
   // "::progress 3/8 name" lines from long installs become a bar
   const progress = [...lines].reverse().map((l) => /^::progress (\d+)\/(\d+) (.*)$/.exec(l.line)).find(Boolean)

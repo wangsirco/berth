@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ImportDialog } from '@/components/import/ImportDialog'
 import { PhpTab } from './PhpTab'
+import { SeoTab } from './SeoTab'
 import { Navigate, useParams } from 'react-router-dom'
 import { Spark } from '@/components/charts/Spark'
 import { useChange } from '@/components/change/ChangeDialog'
@@ -20,7 +21,7 @@ import type { Stats } from './StatsView'
 import { type Site } from './types'
 import { TabBar } from '@/components/ui/Tabs'
 
-const TABS = ['', 'php', 'certs'] as const
+const TABS = ['', 'php', 'certs', 'seo'] as const
 
 export function SiteSpark({ host, id }: { host: string; id: number }) {
   const s = useApi<Stats>(`/api/v1/hosts/${host}/sites/${id}/stats?range=24h`, [id])
@@ -91,6 +92,7 @@ export default function SitesPage() {
         </>}
         {tab === 'php' && <PhpTab />}
         {tab === 'certs' && <CertsTab />}
+        {tab === 'seo' && <SeoTab />}
         {creating && <NewSiteDialog onClose={() => setCreating(false)} onDone={reload} />}
       </div>
     </ReauthProvider>

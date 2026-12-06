@@ -43,15 +43,17 @@ type Minute struct {
 	Refs      map[string]int64 `json:"refs,omitempty"`
 	Scans     int64            `json:"scans"`
 	ScanPaths map[string]int64 `json:"scan_paths,omitempty"`
-	Bots      int64            `json:"bots"`
-	BotKinds  map[string]int64 `json:"bot_kinds,omitempty"` // requests by ai, search, social, monitor, scanner, tool, other
-	HumanReq  int64            `json:"human_req"`           // requests from people (browsers)
-	Humans    int64            `json:"humans"`              // unique people
-	HLLHuman  []byte           `json:"hll_human,omitempty"`
-	New       int64            `json:"new"` // people this site had not seen in the last 90 days
-	Slow      []Slow           `json:"slow,omitempty"`
-	Uniq      int64            `json:"uniq"`
-	HLL       []byte           `json:"hll,omitempty"` // packed registers, for merging into hours
+	// Exposed: secret-looking files that were actually sent, with who got them
+	Exposed  []Exposure       `json:"exposed,omitempty"`
+	Bots     int64            `json:"bots"`
+	BotKinds map[string]int64 `json:"bot_kinds,omitempty"` // requests by ai, search, social, monitor, scanner, tool, other
+	HumanReq int64            `json:"human_req"`           // requests from people (browsers)
+	Humans   int64            `json:"humans"`              // unique people
+	HLLHuman []byte           `json:"hll_human,omitempty"`
+	New      int64            `json:"new"` // people this site had not seen in the last 90 days
+	Slow     []Slow           `json:"slow,omitempty"`
+	Uniq     int64            `json:"uniq"`
+	HLL      []byte           `json:"hll,omitempty"` // packed registers, for merging into hours
 	// Sources: what each visitor address did this minute (the busiest ones, see maxSources),
 	// for the security view: who came, with which client, and whether they probed or failed
 	Sources map[string]*Source `json:"sources,omitempty"`
@@ -106,6 +108,16 @@ var scanRe = regexp.MustCompile(`(?i)(^/(wp-login\.php|wp-admin|xmlrpc\.php|wp-c
 
 func IsScan(path string, status int) bool { return status >= 400 && scanRe.MatchString(path) }
 
+// secretRe: files that must never be handed to a visitor — environment and credential
+// files, version-control internals, keys, database dumps and backups.
+var secretRe = regexp.MustCompile(`(?i)(/\.(env(\.[a-z0-9_-]+)?|git/(config|head|index)|svn/entries|hg/hgrc|aws/credentials|ssh/id_[a-z0-9]+|htpasswd|npmrc|pypirc|docker/config\.json)$|/(id_rsa|id_ed25519|id_ecdsa)$|/wp-config\.php\.(bak|old|orig|save|swp|txt)$|\.(sql|sql\.gz|sqlite3?|db|bak|dump)$|/(backup|backups|db|database|dump|site|www|public_html)\.(zip|tar|tar\.gz|tgz|7z|rar)$|/(config|credentials|secrets?)\.(json|ya?ml)$)`)
+
+// IsExposed: a secret-looking file was actually sent (not refused, not an HTML page that a
+// site answers every address with).
+func IsExposed(path string, status int, size int64, ctype string) bool {
+	return (status == 200 || status == 206) && size > 0 && !strings.Contains(strings.ToLower(ctype), "text/html") && secretRe.MatchString(path)
+}
+
 type entry struct {
 	TS      float64 `json:"ts"`
 	Request struct {
@@ -116,9 +128,18 @@ type entry struct {
 		URI      string              `json:"uri"`
 		Headers  map[string][]string `json:"headers"`
 	} `json:"request"`
-	Duration float64 `json:"duration"` // seconds
-	Size     int64   `json:"size"`
-	Status   int     `json:"status"`
+	Duration    float64             `json:"duration"` // seconds
+	Size        int64               `json:"size"`
+	Status      int                 `json:"status"`
+	RespHeaders map[string][]string `json:"resp_headers"`
+}
+
+// Exposure: a secret-looking file handed out.
+type Exposure struct {
+	Path   string `json:"path"`
+	IP     string `json:"ip"`
+	Status int    `json:"status"`
+	Size   int64  `json:"size"`
 }
 
 // Source is one visitor address in one minute.
@@ -211,6 +232,9 @@ func (m *Minute) add(e *entry, country Country, seen *seenSet) {
 	}
 	if _, ok := clientsig.LoginPaths[path]; ok && e.Status >= 400 && e.Status < 500 && e.Status != 404 {
 		src.AuthFail++
+	}
+	if IsExposed(path, e.Status, e.Size, first(e.RespHeaders["Content-Type"])) && len(m.Exposed) < 20 {
+		m.Exposed = append(m.Exposed, Exposure{Path: path, IP: ipStr, Status: e.Status, Size: e.Size})
 	}
 	if IsScan(path, e.Status) {
 		src.Scans++

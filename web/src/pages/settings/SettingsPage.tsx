@@ -11,6 +11,7 @@ import { Field, Input, Select, Switch, Textarea } from '@/components/ui/Field'
 import { get } from '@/lib/api'
 import { useApi } from '@/lib/hooks'
 import { LOCALES, useT } from '@/lib/i18n'
+import { ConfirmLevelBox } from './ConfirmLevel'
 import { PanelSnapshot } from './PanelSnapshot'
 import { Updates } from './Updates'
 import { useParams } from 'react-router-dom'
@@ -89,6 +90,8 @@ function General() {
           <Select value={v['panel.locale'] ?? ''} onChange={set('panel.locale')}><option value="">{t('settings.browser_locale')}</option>{LOCALES.map((l) => <option key={l} value={l}>{t('locale.' + l)}</option>)}</Select>
         </Field>
       </Box>
+      <div id="set-confirm" className="scroll-mt-4" />
+      <ConfirmLevelBox value={orig['ui.confirm'] ?? ''} onSaved={() => { saving.current = true; void s.reload() }} />
       <div id="set-address" className="scroll-mt-4" />
       <Box title={t('access.title')}>
         <div className="px-4 py-2"><AccessCard publicField={<PanelAddress publicOnly lan={v['panel.lan_host'] ?? ''} pub={v['panel.public_host'] ?? ''} savedPub={orig['panel.public_host'] ?? ''} onChange={(k, x) => setV({ ...v, [k]: x })} />} /></div>
@@ -160,7 +163,7 @@ function General() {
   )
 }
 
-const SET_SECS = ['general', 'address', 'access', 'terminal', 'approval', 'import', 'wall', 'housekeeping', 'snapshot']
+const SET_SECS = ['general', 'confirm', 'address', 'access', 'terminal', 'approval', 'import', 'wall', 'housekeeping', 'snapshot']
 
 // Which sites the app wall (简要模式) shows; none ticked means every enabled site.
 function WallSites({ value, onChange }: { value: string; onChange: (v: string) => void }) {

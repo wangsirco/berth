@@ -1,5 +1,5 @@
 import { folderLabel } from './labels'
-import { ArrowLeft, ArrowRight, ArrowUp, ChevronRight, Download, Pencil, RotateCw, File, FileArchive, Folder, FolderPlus, FilePlus, CloudDownload, Link2, MoreHorizontal, Network, Search, Star, Trash2, Upload as UploadIcon } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUp, ChevronRight, Copy, Download, FolderInput, Pencil, RotateCw, File, FileArchive, Folder, FolderPlus, FilePlus, CloudDownload, Link2, MoreHorizontal, Network, Search, Star, Trash2, Upload as UploadIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useChange } from '@/components/change/ChangeDialog'
@@ -23,15 +23,13 @@ import { useAppFolders } from './appfolders'
 import { SyncButton } from './Sync'
 import { ShareDialog } from './ShareDialog'
 import { runQueue, uploadFile } from './Upload'
+import { ARCHIVE, ExtractDialog, join, MoveDialog, parent, UploadDialog, type UpItem } from './FileOps'
 
 
 // the folders people actually look for, one click each
 const PLACES: [string, string][] = [['/srv/berth/caddy/sites', 'sites'], ['/srv/apps', 'apps'], ['/srv/code', 'code'], ['/srv/berth/backups', 'backups'], ['/home', 'home'], ['/', 'root']]
 export interface Entry { name: string; path: string; dir: boolean; link?: boolean; link_target?: string; size: number; mtime: number; mode: string; perm: string; owner: string; group: string }
 
-const join = (dir: string, name: string) => (dir === '/' ? '' : dir) + '/' + name
-const parent = (p: string) => p.replace(/\/[^/]+\/?$/, '') || '/'
-const ARCHIVE = /\.(zip|tar\.gz|tgz|tar\.zst|tzst|tar|7z)$/i
 const PREVIEW = /\.(png|jpe?g|gif|webp|avif|pdf|mp4|webm|mov|mp3|ogg|wav|m4a)$/i
 
 export default function FilesPage() {
@@ -56,8 +54,14 @@ export default function FilesPage() {
   const [inbox, setInbox] = useState(false)
   const [connect, setConnect] = useState(false)
   const [dl, setDl] = useState(false)
-  const [prompt, setPrompt] = useState<{ kind: 'file' | 'dir' | 'rename' | 'archive' | 'extract'; entry?: Entry } | null>(null)
-  const [uploads, setUploads] = useState<Record<string, number>>({})
+  const [prompt, setPrompt] = useState<{ kind: 'file' | 'dir' | 'rename' | 'archive'; entry?: Entry } | null>(null)
+  const [moving, setMoving] = useState<{ op: 'move' | 'copy'; items: Entry[] } | null>(null)
+  const [extracting, setExtracting] = useState<Entry | null>(null)
+  // uploads: picked files wait in a dialog until the person starts them
+  const [ups, setUps] = useState<UpItem[]>([])
+  const [upDir, setUpDir] = useState('')
+  const [upOpen, setUpOpen] = useState(false)
+  const [upBusy, setUpBusy] = useState(false)
   const [search, setSearch] = useState<{ q: string; content: boolean; results?: string[] } | null>(null)
   const [favs, setFavs] = useState<string[]>(() => JSON.parse(localStorage.getItem('berth.files.favs') ?? '[]'))
   const fileInput = useRef<HTMLInputElement>(null)
@@ -94,17 +98,34 @@ export default function FilesPage() {
   const done = () => { setSel(new Set()); void load() }
   const selected = sorted.filter((e) => sel.has(e.path))
 
-  const upload = async (files: FileList | null) => {
+  const pick = (files: FileList | null) => {
     if (!files?.length) return
-    const list = [...files]
-    const errs = await runQueue(list, (f) => uploadFile({
-      host, file: f, dest: join(path, (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name),
-      onProgress: (s, total) => setUploads((u) => ({ ...u, [f.name]: s / total })),
-    }))
-    setUploads({})
-    if (errs.length) setErr((errs[0] as Error).message)
+    const fresh = ups.length === 0 || ups.every((x) => x.state === 'done' || x.state === 'err')
+    const base = fresh ? [] : ups
+    if (fresh) setUpDir(path)
+    const added = [...files].map((f): UpItem => {
+      const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
+      return { key: rel + ':' + f.size + ':' + Math.random(), file: f, rel, p: 0, state: 'wait' }
+    }).filter((x) => !base.some((y) => y.state === 'wait' && y.rel === x.rel))
+    setUps([...base, ...added])
+    setUpOpen(true)
+  }
+  const patchUp = (key: string, p: Partial<UpItem>) => setUps((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)))
+  const startUpload = async () => {
+    const list = ups.filter((x) => x.state === 'wait')
+    const dir = upDir || path
+    setUpBusy(true)
+    await runQueue(list, async (x) => {
+      patchUp(x.key, { state: 'up' })
+      try {
+        await uploadFile({ host, file: x.file, dest: join(dir, x.rel), onProgress: (s, total) => patchUp(x.key, { p: total ? s / total : 1 }) })
+        patchUp(x.key, { state: 'done', p: 1 })
+      } catch (e) { patchUp(x.key, { state: 'err', err: (e as Error).message }) }
+    })
+    setUpBusy(false)
     void load()
   }
+  const upActive = ups.some((x) => x.state === 'up' || x.state === 'wait') || upBusy
   const toggleFav = () => {
     const next = favs.includes(path) ? favs.filter((f) => f !== path) : [...favs, path]
     setFavs(next)
@@ -119,7 +140,9 @@ export default function FilesPage() {
     ...(write ? [
       { label: t('files.rename'), onClick: () => setPrompt({ kind: 'rename', entry: e }) },
       { label: t('files.permissions'), onClick: () => setPerm(e) },
-      ...(ARCHIVE.test(e.name) ? [{ label: t('files.extract'), onClick: () => setPrompt({ kind: 'extract', entry: e }) }] : []),
+      { label: t('fops.move'), onClick: () => setMoving({ op: 'move', items: [e] }) },
+      { label: t('fops.copy'), onClick: () => setMoving({ op: 'copy', items: [e] }) },
+      ...(ARCHIVE.test(e.name) ? [{ label: t('files.extract'), onClick: () => setExtracting(e) }] : []),
       'sep' as const,
       { label: t('files.trash'), danger: true, onClick: () => run('file.trash', { paths: [e.path] }, { host, onDone: done }) },
     ] : []),
@@ -129,7 +152,7 @@ export default function FilesPage() {
     <div className={cx('space-y-3', dragging && 'rounded-[var(--radius-box)] outline-2 outline-dashed outline-acc')}
       onDragOver={(e) => { if (write && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false) }}
-      onDrop={(e) => { e.preventDefault(); setDragging(false); if (write) void upload(e.dataTransfer.files) }}>
+      onDrop={(e) => { e.preventDefault(); setDragging(false); if (write) pick(e.dataTransfer.files) }}>
       {err && <Notice tone="bad">{err}</Notice>}
       {dragging && <Notice>{t('files.drop_here', { dir: path })}</Notice>}
       {(() => { const l = lab(path); return l && (
@@ -176,24 +199,22 @@ export default function FilesPage() {
             { label: t('files.fetch_url'), onClick: () => { const u = window.prompt(t('files.fetch_prompt')); if (u) run('file.fetch', { url: u.trim(), path }, { host, onDone: done }) } },
             { label: t('files.upload_folder'), onClick: () => dirInput.current?.click() },
           ]} />
-          <input ref={fileInput} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} />
-          <input ref={dirInput} type="file" hidden {...{ webkitdirectory: '' }} onChange={(e) => void upload(e.target.files)} />
+          <input ref={fileInput} type="file" multiple hidden onChange={(e) => { pick(e.target.files); e.target.value = '' }} />
+          <input ref={dirInput} type="file" hidden {...{ webkitdirectory: '' }} onChange={(e) => { pick(e.target.files); e.target.value = '' }} />
         </>}
       </div>
       {favs.length > 0 && (
         <div className="flex flex-wrap gap-1.5 text-[12.5px]">{favs.map((f) => <button key={f} onClick={() => go(f)} className="num rounded-full border border-line px-2 hover:bg-soft">{f}</button>)}</div>
       )}
-      {Object.keys(uploads).length > 0 && (
-        <Box>{Object.entries(uploads).map(([n, p]) => (
-          <div key={n} className="flex items-center gap-3 px-3.5 py-2 text-[12.5px]"><span className="min-w-0 flex-1 truncate">{n}</span>
-            <span className="h-1.5 w-40 overflow-hidden rounded-full bg-soft"><span className="block h-full bg-acc" style={{ width: p * 100 + '%' }} /></span><span className="num w-10 text-right">{Math.round(p * 100)}%</span></div>
-        ))}</Box>
-      )}
+      {ups.some((x) => x.state !== 'wait') && <UploadStrip items={ups} dir={upDir} busy={upBusy} onOpen={() => setUpOpen(true)} onClear={() => setUps([])} />}
       <Box
         title={sel.size ? t('files.selected', { n: sel.size }) : undefined}
         right={sel.size > 0 ? <>
           <Button size="sm" onClick={() => download(selected.map((e) => e.path))}><Download className="size-3.5" />{t('files.download')}</Button>
+          {write && <Button size="sm" onClick={() => setMoving({ op: 'move', items: selected })} data-sel-move><FolderInput className="size-3.5" />{t('fops.move')}</Button>}
+          {write && <Button size="sm" onClick={() => setMoving({ op: 'copy', items: selected })} data-sel-copy><Copy className="size-3.5" />{t('fops.copy')}</Button>}
           {write && <Button size="sm" onClick={() => setPrompt({ kind: 'archive' })}><FileArchive className="size-3.5" />{t('files.compress')}</Button>}
+          {write && selected.length === 1 && ARCHIVE.test(selected[0].name) && <Button size="sm" onClick={() => setExtracting(selected[0])}>{t('files.extract')}</Button>}
           {write && <Button size="sm" variant="danger" onClick={() => run('file.trash', { paths: [...sel] }, { host, onDone: done, confirmName: undefined })}><Trash2 className="size-3.5" />{t('files.trash')}</Button>}
         </> : undefined}>
         <div className="flex items-center gap-3 border-b border-line bg-soft px-3.5 py-1.5 text-[12px] text-mute">
@@ -234,17 +255,23 @@ export default function FilesPage() {
       {share && <ShareDialog path={share} inbox={inbox} onClose={() => { setShare(null); setInbox(false) }} />}
       {dl && <DownloadDialog dir={path} onClose={() => setDl(false)} />}
       {connect && <ConnectDialog path={path} onClose={() => setConnect(false)} onShareLink={() => { setConnect(false); setShare(path) }} onInbox={() => { setConnect(false); setInbox(true); setShare(path) }} />}
+      {moving && <MoveDialog op={moving.op} items={moving.items} dir={path} top={roots.includes('/') ? '/' : roots.find((r) => path === r || path.startsWith(r + '/')) ?? path} onClose={() => setMoving(null)} onDone={done} />}
+      {extracting && <ExtractDialog entry={extracting} dir={parent(extracting.path)} top={roots.includes('/') ? '/' : roots.find((r) => path === r || path.startsWith(r + '/')) ?? path} onClose={() => setExtracting(null)} onDone={done} />}
+      {upOpen && <UploadDialog items={ups} dir={upDir || path} existing={new Set(upDir === path || !upDir ? entries.map((e) => e.name) : [])} busy={upBusy}
+        onAdd={() => fileInput.current?.click()} onAddFolder={() => dirInput.current?.click()} onRemove={(k) => setUps((l) => l.filter((x) => x.key !== k))}
+        onStart={() => void startUpload()} onClose={() => { setUpOpen(false); if (!upActive) setUps([]); else if (!upBusy) setUps((l) => l.filter((x) => x.state !== 'wait')) }}
+        onExtract={(rel) => { setUpOpen(false); setUps([]); setExtracting({ name: rel, path: join(upDir || path, rel), dir: false, size: 0, mtime: 0, mode: '', perm: '', owner: '', group: '' }) }} />}
       {prompt && <NamePrompt kind={prompt.kind} entry={prompt.entry} dir={path} selected={selected} onClose={() => setPrompt(null)} onDone={done} />}
       {search && <SearchDialog dir={path} top={roots.includes('/') ? '/' : roots[0] ?? path} onClose={() => setSearch(null)} onOpen={(p) => { setSearch(null); go(parent(p)) }} />}
     </div>
   )
 }
 
-function NamePrompt({ kind, entry, dir, selected, onClose, onDone }: { kind: 'file' | 'dir' | 'rename' | 'archive' | 'extract'; entry?: Entry; dir: string; selected: Entry[]; onClose: () => void; onDone: () => void }) {
+function NamePrompt({ kind, entry, dir, selected, onClose, onDone }: { kind: 'file' | 'dir' | 'rename' | 'archive'; entry?: Entry; dir: string; selected: Entry[]; onClose: () => void; onDone: () => void }) {
   const t = useT()
   const run = useChange()
   const { host } = useHost()
-  const initial = kind === 'rename' ? entry!.name : kind === 'archive' ? (selected[0]?.name ?? 'archive') + '.tar.zst' : kind === 'extract' ? entry!.name.replace(ARCHIVE, '') : ''
+  const initial = kind === 'rename' ? entry!.name : kind === 'archive' ? (selected[0]?.name ?? 'archive') + '.tar.zst' : ''
   const [name, setName] = useState(initial)
   const submit = () => {
     onClose()
@@ -253,7 +280,6 @@ function NamePrompt({ kind, entry, dir, selected, onClose, onDone }: { kind: 'fi
     if (kind === 'file') run('file.write', { path: target, content: '' }, { host, onDone })
     if (kind === 'rename') run('file.rename', { path: entry!.path, to: target }, { host, onDone })
     if (kind === 'archive') run('file.archive', { paths: selected.map((e) => e.path), dest: target }, { host, onDone })
-    if (kind === 'extract') run('file.extract', { path: entry!.path, dest: target }, { host, onDone })
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} title={t('files.prompt_' + kind)}
@@ -364,5 +390,28 @@ function SearchDialog({ dir, top, onClose, onOpen }: { dir: string; top: string;
         <ul className="max-h-[50vh] overflow-auto border-t border-line">{res.map((p) => <li key={p}><button onClick={() => onOpen(p)} className="num w-full truncate px-4 py-1.5 text-left text-[12.5px] hover:bg-soft">{p}</button></li>)}</ul>
       ))}
     </Dialog>
+  )
+}
+
+// UploadStrip: uploads at the top of the folder while their dialog is closed
+function UploadStrip({ items, dir, busy, onOpen, onClear }: { items: UpItem[]; dir: string; busy: boolean; onOpen: () => void; onClear: () => void }) {
+  const t = useT()
+  const done = items.filter((x) => x.state === 'done').length
+  const failed = items.filter((x) => x.state === 'err').length
+  const total = items.reduce((n, x) => n + x.file.size, 0)
+  const sent = items.reduce((n, x) => n + x.file.size * (x.state === 'done' ? 1 : x.p), 0)
+  const now = items.find((x) => x.state === 'up')
+  return (
+    <div className="rounded-[var(--radius-box)] border border-line bg-card px-3.5 py-2 text-[12.5px]" data-upload-strip>
+      <div className="flex items-center gap-3">
+        <UploadIcon className="size-4 shrink-0 text-acc" />
+        <span className="min-w-0 flex-1 truncate">{busy ? t('fops.strip_running', { done, n: items.length, dir }) : t('fops.strip_done', { done, n: items.length, dir })}
+          {now && <span className="ml-2 text-mute">{now.rel}</span>}{failed > 0 && <span className="ml-2 text-bad">{t('fops.strip_failed', { n: failed })}</span>}</span>
+        <span className="num text-mute">{Math.round(total ? (sent / total) * 100 : 100)}%</span>
+        <button type="button" className="text-acc hover:underline" onClick={onOpen}>{t('fops.strip_open')}</button>
+        {!busy && <button type="button" className="text-mute hover:text-fg" onClick={onClear}>{t('common.close')}</button>}
+      </div>
+      <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-soft"><div className={cx('h-full', failed ? 'bg-warn' : 'bg-acc')} style={{ width: (total ? (sent / total) * 100 : 100) + '%' }} /></div>
+    </div>
   )
 }

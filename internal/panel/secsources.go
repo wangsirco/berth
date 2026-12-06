@@ -393,34 +393,44 @@ func (a *App) judgeSources(ctx context.Context, host string) {
 			continue // nothing new to say
 		}
 		s.Score, s.Level, s.Reasons = score, level, reasons
-		a.secAct(ctx, host, s, ip)
+		private := false
+		for _, o := range s.Objects {
+			private = private || objs[o].Sensitivity == "private"
+		}
+		a.secAct(ctx, host, s, ip, private)
 	}
 	a.strangers(host, objs)
 }
 
-// secAct does what a level calls for and writes the alert record.
-func (a *App) secAct(ctx context.Context, host string, s secSource, ip net.IP) {
+// secAct does what a level calls for and writes the alert record. Like the big providers'
+// consoles, a verdict about one address is not a page: it goes into the security report.
+// Only one case asks for a person now — something clearly malicious going for a private
+// object (a password manager, the panel, a home service) while automatic bans are off.
+func (a *App) secAct(ctx context.Context, host string, s secSource, ip net.IP, private bool) {
 	rb, _ := json.Marshal(s.Reasons)
 	obj := ""
 	if len(s.Objects) > 0 {
 		obj = s.Objects[len(s.Objects)-1]
 	}
-	action := "notified"
+	action := "report"
 	params := map[string]any{"addr": s.IP, "score": s.Score, "country": s.Country, "why": reasonText(s.Reasons), "object": obj}
-	switch s.Level {
-	case "malicious":
+	if s.Level == "malicious" {
 		if a.setting("security.autoban") == "0" {
-			action = "notified"
+			if private {
+				action = "notified"
+				params["variant"] = "decide"
+			}
 		} else if minutes, ok := a.autoBan(ctx, host, ip, "threat", "threat:"+strconv.Itoa(s.Score), threatLadder, nil); ok {
 			action = "banned:" + strconv.Itoa(minutes)
-			params["minutes"] = minutes
 		} else {
 			return // already banned
 		}
 	}
 	a.db.Exec(`INSERT INTO sec_alerts(host, ts, level, ip, object, title, reasons, action) VALUES(?,?,?,?,?,?,?,?)`,
 		host, time.Now().Unix(), s.Level, s.IP, obj, s.Country, string(rb), action)
-	a.secNotify(host, "sec_"+s.Level, s.IP, params)
+	if action == "notified" {
+		a.secNotify(host, "sec_malicious", s.IP, params)
+	}
 	a.hub.publish(event{Type: "security", Data: map[string]any{"host": host, "ip": s.IP, "level": s.Level}})
 }
 
@@ -849,4 +859,48 @@ func (a *App) rejudgeThreatBans(ctx context.Context) {
 		a.setSetting("security.ban_score", "85")
 	}
 	a.setSetting("security.rejudged_v2", "1")
+}
+
+type siteExposure struct {
+	site string
+	accesslog.Exposure
+}
+
+// reportExposures: a secret-looking file (.env, a database dump, a key) was actually sent to
+// someone. Of everything the access log shows, this is the one that means data has left;
+// it is told at once, once per file a day, with who took it.
+func (a *App) reportExposures(host string, l []siteExposure) {
+	r, ok := a.alertRule("sec_exposed")
+	if !ok {
+		return
+	}
+	admins := a.adminIPs()
+	byFile := map[string][]string{}
+	for _, e := range l {
+		if a.protectedAddr(net.ParseIP(e.IP), admins) {
+			continue // the owner fetching their own file
+		}
+		k := e.site + e.Path
+		if !contains(byFile[k], e.IP) {
+			byFile[k] = append(byFile[k], e.IP)
+		}
+	}
+	ids := a.siteIDsByKey(host)
+	for _, e := range l {
+		k := e.site + e.Path
+		ips, ok := byFile[k]
+		if !ok {
+			continue
+		}
+		delete(byFile, k)
+		key := "security.exposed." + host + "." + k
+		if t, _ := strconv.ParseInt(a.setting(key), 10, 64); time.Since(time.Unix(t, 0)) < 24*time.Hour {
+			continue
+		}
+		a.setSetting(key, strconv.FormatInt(time.Now().Unix(), 10))
+		obj := "site:" + strconv.FormatInt(ids[e.site], 10)
+		a.db.Exec(`INSERT INTO sec_alerts(host, ts, level, ip, object, title, reasons, action) VALUES(?,?,?,?,?,?,?,?)`,
+			host, time.Now().Unix(), "exposed", ips[0], obj, e.Path, mustJSON(map[string]any{"ips": ips, "size": e.Size}), "notified")
+		a.once(r, host+"|"+k, host, map[string]any{"site": e.site, "path": e.Path, "addr": strings.Join(ips[:min(len(ips), 3)], ", "), "n": len(ips), "size": e.Size})
+	}
 }

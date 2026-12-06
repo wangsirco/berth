@@ -252,6 +252,7 @@ func (a *App) recordLogin(r *http.Request, username string, uid int64, ok bool, 
 		time.Now().Unix(), truncate(username, 64), id, ok, method, a.clientIP(r), truncate(r.UserAgent(), 300), reason)
 	if ok {
 		a.loginAlert(username, uid, a.clientIP(r), method)
+		a.breachCheck(username, uid, a.clientIP(r), method) // before the failures are forgiven
 		a.forgiveFailures(a.clientIP(r), username)
 	}
 }
