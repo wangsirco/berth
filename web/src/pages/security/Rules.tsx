@@ -26,10 +26,10 @@ export function itemText(it: string, t: T) {
 
 export function ruleText(r: Pick<SecRule, 'kind' | 'spec'>, t: T) {
   const s = r.spec
-  const items = (l?: string[]) => (l ?? []).map((x) => itemText(x, t)).join('、')
+  const items = (l?: string[]) => (l ?? []).map((x) => itemText(x, t)).join(t('list.sep'))
   switch (r.kind) {
     case 'source': return [s.allow?.length && t('secu.rt_allow', { items: items(s.allow) }), s.deny?.length && t('secu.rt_deny', { items: items(s.deny) })].filter(Boolean).join('；')
-    case 'client': return [s.clients?.length && t('secu.rt_clients', { list: s.clients.map((c) => t('secu.client_' + c)).join('、') }), s.deny_kinds?.length && t('secu.rt_deny_kinds', { list: s.deny_kinds.map((k) => t('secu.kind_' + k)).join('、') })].filter(Boolean).join('；')
+    case 'client': return [s.clients?.length && t('secu.rt_clients', { list: s.clients.map((c) => t('secu.client_' + c)).join(t('list.sep')) }), s.deny_kinds?.length && t('secu.rt_deny_kinds', { list: s.deny_kinds.map((k) => t('secu.kind_' + k)).join(t('list.sep')) })].filter(Boolean).join('；')
     case 'path': return t('secu.rt_path', { path: s.path ?? '', items: items(s.allow) })
     case 'rate': return t('secu.rt_rate', { n: s.requests ?? 0, w: s.window ?? 0 })
     case 'waf': return t('secu.rt_waf', { mode: t('secu.waf_' + (s.waf_mode || 'block')), p: s.paranoia || 1 }) + (s.custom?.length ? ' + ' + t('secu.custom_n', { n: s.custom.length }) : '')
@@ -150,7 +150,7 @@ export default function Rules() {
                   <div className="text-[12px] text-mute">
                     {t('secu.inherited', { n: inherited })}
                     {(o.effective.exempted ?? []).length > 0 && <span className="ml-2 text-[#b45309]">{t('secu.exempted_n', { n: o.effective.exempted!.length })}</span>}
-                    {(o.effective.looser ?? []).length > 0 && <span className="ml-2 text-warn">{t('secu.looser', { what: o.effective.looser!.map((k) => t('secu.k_' + k)).join('、') })}</span>}
+                    {(o.effective.looser ?? []).length > 0 && <span className="ml-2 text-warn">{t('secu.looser', { what: o.effective.looser!.map((k) => t('secu.k_' + k)).join(t('list.sep')) })}</span>}
                   </div>
                   <div className="pl-2">{own.map((r) => ruleLine(r))}</div>
                   {manage && (
@@ -459,7 +459,7 @@ function AttackPlan({ preset }: { preset: string }) {
         </Notice>
       )}
       {wantCF && cf.connected && cf.uncovered.length > 0 && (
-        <Notice tone="warn">{t('secu.cf_partial', { sites: cf.uncovered.slice(0, 5).join('、') + (cf.uncovered.length > 5 ? ` +${cf.uncovered.length - 5}` : '') })}</Notice>
+        <Notice tone="warn">{t('secu.cf_partial', { sites: cf.uncovered.slice(0, 5).join(t('list.sep')) + (cf.uncovered.length > 5 ? ` +${cf.uncovered.length - 5}` : '') })}</Notice>
       )}
     </div>
   )

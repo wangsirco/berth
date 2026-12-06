@@ -2,6 +2,29 @@
 
 简体中文在前，English below each version.
 
+## 2.5.1 · 2026-12-06
+
+这一版修好了全新安装时最容易卡住的地方：在小内存的新服务器上，网站入口现在几秒就能装好。商店里把应用设成公网访问时，如果网站入口还没就绪，会顺手先把它装好，不会再出现「显示完成、其实没建站点」的情况。
+
+### 安装更顺
+- 全新安装时，网站入口不会再卡在「安装中」：下载的镜像改放磁盘临时目录，加载镜像时也不再占用 agent 的内存额度。
+- 原生应用下载、迁移时导入镜像，同样不再挤占 agent 的内存。
+
+### 商店和开发空间
+- 选择公网访问时，如果网站入口没在运行，会在同一次安装里先把它装好、启动，再建站点；预览里会提前说明。
+
+### 细节
+- 防火墙开机服务装好后立即启动，面板服务列表不再误报防火墙没在运行。
+- 英文界面里的列表改用英文逗号分隔，不再夹着中文顿号。
+
+---
+
+This release fixes the spot where fresh installs got stuck most: on a new small server the website entry now installs in seconds. Making a store app public when the website entry isn't ready now sets the entry up first, instead of reporting success without the site.
+
+- **Smoother installs**: the website entry no longer hangs at "installing" on a fresh server — the downloaded image goes to an on-disk temporary folder, and loading it no longer counts against the agent's memory budget. Native app downloads and image imports during migration no longer squeeze the agent's memory either.
+- **Store and dev spaces**: with public access, if the website entry isn't running, the same install sets it up and starts it before making the site; the preview says so up front.
+- **Details**: the firewall boot service starts as soon as it is installed, so the panel's service list no longer reports the firewall as down; lists in the English interface are separated with commas instead of Chinese punctuation.
+
 ## 2.5.0 · 2026-12-06
 
 这一版把安全通知重新做了一遍：平时不打扰，只有真正危险的事才会马上推给你。网站遭到大规模攻击时，Berth 会先自己处理，再通知你；其余的事都汇总成定时报告。另外还加了 SEO 推送，文件管理也变得更顺手。

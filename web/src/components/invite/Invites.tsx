@@ -26,8 +26,8 @@ export function PermSummary({ role, perms, quota, simple }: { role: string; perm
   const q = Object.entries(quota ?? {}).filter(([, v]) => v)
   return (
     <ul className="list-disc space-y-0.5 pl-5">
-      {[...groups].map(([g, as]) => <li key={g}><b className="font-semibold">{t('permgroup.' + g)}</b>：{as.join('、')}</li>)}
-      {q.length > 0 && <li>{t('inv.quota')}：{q.map(([k, v]) => t('inv.q_' + k, { n: v })).join('、')}</li>}
+      {[...groups].map(([g, as]) => <li key={g}><b className="font-semibold">{t('permgroup.' + g)}</b>：{as.join(t('list.sep'))}</li>)}
+      {q.length > 0 && <li>{t('inv.quota')}：{q.map(([k, v]) => t('inv.q_' + k, { n: v })).join(t('list.sep'))}</li>}
     </ul>
   )
 }
@@ -47,7 +47,7 @@ export function InvitesBox() {
           <Row key={i.id}>
             <div className="min-w-0 flex-1">
               <div className="text-[13.5px] font-semibold">{t('inv.preset_' + i.preset)}{i.note && <span className="font-normal text-mute"> · {i.note}</span>}</div>
-              <div className="text-[12px] text-mute">{t('inv.row', { by: i.created_by, uses: i.uses, max: i.max_uses, at: new Date(i.expires_at * 1000).toLocaleString() })}{i.accepted.length > 0 && ' · ' + t('inv.joined', { names: i.accepted.join('、') })}</div>
+              <div className="text-[12px] text-mute">{t('inv.row', { by: i.created_by, uses: i.uses, max: i.max_uses, at: new Date(i.expires_at * 1000).toLocaleString() })}{i.accepted.length > 0 && ' · ' + t('inv.joined', { names: i.accepted.join(t('list.sep')) })}</div>
             </div>
             <Pill tone={state(i) === 'open' ? 'ok' : undefined}>{t('inv.state_' + state(i))}</Pill>
             {state(i) === 'open' && <Button size="sm" variant="ghost" onClick={() => void del(`/api/v1/invites/${i.id}`).then(() => list.reload())}>{t('inv.revoke')}</Button>}

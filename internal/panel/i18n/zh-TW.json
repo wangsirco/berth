@@ -418,6 +418,7 @@
  "alert.virus_found.body": "{list}",
  "alert.wharf_alert": "{title}",
  "alert.wharf_alert.body": "{body}",
+ "app.edge_first": "網站入口沒在運行：會先把它裝好並啟動（最多約一分鐘）",
  "app.access_lan_note": "網頁連接埠會在這台伺服器的所有位址上開放（區域網路裡用 http://伺服器IP:連接埠 開啟）",
  "app.bad_access": "存取方式只能是：只在本機、內網、對外開放",
  "app.bad_name": "實例名稱只能用小寫字母、數字與連字號",

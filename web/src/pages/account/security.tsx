@@ -143,7 +143,7 @@ export function LoginModeCard() {
           <b className="font-semibold">{t('mode.factors')}</b>
           <ul className="mt-1 space-y-0.5 text-mute">
             <li>{hasTotp ? '✓ ' + t('mode.f_totp_on') : '✗ ' + t('mode.f_totp_off')}</li>
-            <li>{names.length ? '✓ ' + t('mode.f_pk_on', { n: pk.data!.items.length, names: names.join('、') }) : '✗ ' + t('mode.f_pk_off')}</li>
+            <li>{names.length ? '✓ ' + t('mode.f_pk_on', { n: pk.data!.items.length, names: names.join(t('list.sep')) }) : '✗ ' + t('mode.f_pk_off')}</li>
           </ul>
           {!hasTotp && names.length > 0 && <p className="mt-1 text-[12px] text-mute">{t('mode.f_tip')}</p>}
         </div>

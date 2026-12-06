@@ -49,7 +49,7 @@ function itemLabel(t: ReturnType<typeof useT>, it: MigItem) {
     case 'btdb': return `MySQL · ${t('mig.db_n', { n: Object.keys(it.info?.databases ?? {}).length })}`
     case 'firewall': return t('mig.fw_n', { n: it.info?.count ?? 0 })
     case 'certs': return t('mig.certs')
-    case 'sftp': return t('mig.sftp_n', { n: it.info?.count ?? 0, names: (it.info?.names ?? []).join('、') })
+    case 'sftp': return t('mig.sftp_n', { n: it.info?.count ?? 0, names: (it.info?.names ?? []).join(t('list.sep')) })
     case 'dev': return `${it.name} · ${it.info?.dir ?? ''}`
     case 'panel': return t('mig.panel')
     case 'db': return `${it.info?.native ?? it.name} · ${t('mig.db_n', { n: Object.keys(it.info?.databases ?? {}).length })}`
@@ -85,7 +85,7 @@ function ItemList({ items, chosen, setChosen, checks }: { items: MigItem[]; chos
               <label key={it.id} className="flex cursor-pointer items-center gap-3 px-4 py-1.5 text-[12.5px] hover:bg-soft">
                 <input type="checkbox" checked={chosen.has(it.id)} onChange={() => toggle(it)} aria-label={itemLabel(t, it)} />
                 <span className={'min-w-0 flex-1 truncate ' + (off && chosen.has(it.id) ? 'text-mute line-through' : '')}>{itemLabel(t, it)}
-                  {it.deps?.length ? <span className="ml-2 text-[11.5px] text-mute">{t('mig.with', { n: it.deps.map((d) => byID[d]?.name ?? d).join('、') })}</span> : null}
+                  {it.deps?.length ? <span className="ml-2 text-[11.5px] text-mute">{t('mig.with', { n: it.deps.map((d) => byID[d]?.name ?? d).join(t('list.sep')) })}</span> : null}
                   {it.info?.bt && <Pill className="ml-2">{t('mig.from_bt')}</Pill>}
                   {it.type === 'site' && it.info?.bt && it.info.kind === 'php' && <span className="ml-2 text-[11.5px] text-mute">PHP {it.info.php}</span>}
                   {(it.info?.notes as string[] | undefined)?.map((n) => <span key={n} className="ml-2 text-[11.5px] text-warn">{t(n.split(':')[0], { v: n.split(':').slice(1).join(':') })}</span>)}
@@ -289,7 +289,7 @@ function MoveIn() {
                 <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-soft" title={t('mig.disk_bar')}>
                   <div className={'h-full ' + (f.ok ? 'bg-acc' : 'bg-bad')} style={{ width: Math.min(100, (f.room / Math.max(1, f.free)) * 100) + '%' }} />
                 </div>
-                {!f.ok && <p className="mt-1 text-[12px] text-bad">{t('mig.short_hint', { items: f.items.map((id) => items.find((i) => i.id === id)?.name ?? id).join('、') })}</p>}
+                {!f.ok && <p className="mt-1 text-[12px] text-bad">{t('mig.short_hint', { items: f.items.map((id) => items.find((i) => i.id === id)?.name ?? id).join(t('list.sep')) })}</p>}
               </div>
             ))}
           </Box>
@@ -355,7 +355,7 @@ function MigResult({ report, items, onAgain }: { report: MigReport; items: MigIt
       <Box title={t('mig.next')}>
         <div className="space-y-2 px-4 py-3 text-[13px]">
           {away.length > 0
-            ? <p>{t('mig.next_dns', { n: away.length, names: away.slice(0, 5).map((s) => s.name).join('、') })} <Link className="text-acc hover:underline" to={hostPath(host, 'domains')}>{t('mig.next_dns_go')}</Link></p>
+            ? <p>{t('mig.next_dns', { n: away.length, names: away.slice(0, 5).map((s) => s.name).join(t('list.sep')) })} <Link className="text-acc hover:underline" to={hostPath(host, 'domains')}>{t('mig.next_dns_go')}</Link></p>
             : dom.data && <p className="text-mute">{t('mig.next_dns_ok')}</p>}
           <p className="text-mute">{t('mig.next_check')}</p>
         </div>

@@ -40,7 +40,7 @@ export default function SharesPage() {
   const links = s.links.filter((l) => !state || l.state === state)
   const ban = (ip: string) => run('ban.add', { addr: ip, reason: 'share', minutes: 1440 }, { host })
   const verdict = (h: Hit) => (
-    <span className={cx('inline-flex items-center gap-1', h.verdict === 'bad' ? 'text-bad' : h.verdict === 'watch' ? 'text-warn' : 'text-ok')} title={(h.why ?? []).map((w) => t('shst.why_' + w)).join('、')}>
+    <span className={cx('inline-flex items-center gap-1', h.verdict === 'bad' ? 'text-bad' : h.verdict === 'watch' ? 'text-warn' : 'text-ok')} title={(h.why ?? []).map((w) => t('shst.why_' + w)).join(t('list.sep'))}>
       {h.verdict === 'bad' ? <ShieldAlert className="size-3.5" /> : h.verdict === 'watch' ? <ShieldQuestion className="size-3.5" /> : <ShieldCheck className="size-3.5" />}{t('shst.v_' + h.verdict)}</span>
   )
   const hitRow = (h: Hit, i: number) => (

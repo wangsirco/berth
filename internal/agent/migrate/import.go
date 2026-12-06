@@ -19,6 +19,7 @@ import (
 	"github.com/wangsirco/berth/internal/agent/system"
 	"github.com/wangsirco/berth/internal/errs"
 	"github.com/wangsirco/berth/internal/sign"
+	"github.com/wangsirco/berth/internal/sysexec"
 )
 
 // ImportReq opens a session that writes one item's tar stream into place.
@@ -246,7 +247,9 @@ func restoreStream(ctx context.Context, s Stream, r io.Reader) error {
 	case "incus":
 		return incus.ImportBackup(ctx, s.Arg, r)
 	case "image":
-		cmd := exec.CommandContext(ctx, "docker", "load")
+		// in a scope of its own, off the agent's small memory budget (see sysexec)
+		name, args := sysexec.Scoped("docker", "load")
+		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Stdin = r
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("docker load: %s", strings.TrimSpace(string(out)))

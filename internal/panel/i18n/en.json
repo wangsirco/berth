@@ -418,6 +418,7 @@
  "alert.virus_found.body": "{list}",
  "alert.wharf_alert": "{title}",
  "alert.wharf_alert.body": "{body}",
+ "app.edge_first": "The website entry is not running: it is set up and started first (about a minute at most)",
  "app.access_lan_note": "The web port listens on every address of this server (open http://server-IP:port on the LAN)",
  "app.bad_access": "Access must be local, LAN or public",
  "app.bad_name": "Instance names use lowercase letters, digits and hyphens",

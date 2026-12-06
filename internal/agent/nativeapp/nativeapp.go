@@ -498,7 +498,7 @@ func fetch(ctx context.Context, src Source, into string, log func(string)) error
 		url = "https://" + src.Registry + "/v2/" + src.Repo + "/blobs/sha256:" + src.SHA256
 	}
 	log("download " + url)
-	tmp, err := os.CreateTemp("", "berth-app-*")
+	tmp, err := os.CreateTemp(sysexec.DiskTemp(), "berth-app-*") // on disk, not in /tmp: see sysexec.DiskTemp
 	if err != nil {
 		return err
 	}

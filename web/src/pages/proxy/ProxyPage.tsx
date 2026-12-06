@@ -394,7 +394,7 @@ function Activity({ data }: { data: Data }) {
         {items.map((u) => (
           <Row key={u.user_id}>
             <div className="min-w-0 flex-1">
-              <div className="text-[13.5px] font-semibold">{u.user || '#' + u.user_id} <span className="font-normal text-mute">· {u.nodes.map(nodeName).join('、')}</span></div>
+              <div className="text-[13.5px] font-semibold">{u.user || '#' + u.user_id} <span className="font-normal text-mute">· {u.nodes.map(nodeName).join(t('list.sep'))}</span></div>
               <div className="num flex flex-wrap gap-x-3 text-[12px] text-mute">{u.ips.map((x) => <span key={x.ip}>{x.ip}{x.country ? ' · ' + x.country : ''} · {ago(x.last_seen)}</span>)}</div>
             </div>
             {u.ips.length > 1 && <Pill tone="warn">{t('px.n_ips', { n: u.ips.length })}</Pill>}

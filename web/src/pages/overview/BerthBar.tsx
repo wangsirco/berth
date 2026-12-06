@@ -89,7 +89,7 @@ export function BerthBar({ berths, host }: { berths: Berth[]; host?: Host }) {
                   <Tooltip.Popup className="max-w-xs rounded-[var(--radius-box)] border border-line bg-canvas px-3 py-2 text-[12px] shadow-[0_8px_24px_rgba(66,74,83,.18)]">
                     <div className="font-semibold">{label(s)}</div>
                     <div className="num text-mute">{bytes(s.bytes)} · {pct(s.pct, 1)} · CPU {pct(s.cpu, 1)}</div>
-                    {s.members.length > 1 && <div className="mt-1 text-mute">{s.members.slice(0, 12).join('、')}{s.members.length > 12 && ' …'}</div>}
+                    {s.members.length > 1 && <div className="mt-1 text-mute">{s.members.slice(0, 12).join(t('list.sep'))}{s.members.length > 12 && ' …'}</div>}
                   </Tooltip.Popup>
                 </Tooltip.Positioner>
               </Tooltip.Portal>

@@ -566,7 +566,11 @@ func init() {
 			res := map[string]any{"name": s.Name, "ssh_port": s.SSHPort, "web_port": s.WebPort, "devcontainer": s.DevPath, "notes": s.Env.Notes}
 			if s.Code && s.Access == "public" {
 				env.Log("::step 4 site")
-				if err := a.devSite(env, &s); err != nil {
+				err := a.edgeUpFirst(env)
+				if err == nil {
+					err = a.devSite(env, &s)
+				}
+				if err != nil {
 					env.Log("site: %v", err)
 					res["site_error"] = errs.From(err).Code
 				}

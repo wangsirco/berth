@@ -418,6 +418,7 @@
  "alert.virus_found.body": "{list}",
  "alert.wharf_alert": "{title}",
  "alert.wharf_alert.body": "{body}",
+ "app.edge_first": "网站入口没在运行：会先把它装好并启动（最多约一分钟）",
  "app.access_lan_note": "网页端口会在这台服务器的所有地址上开放（局域网里用 http://服务器IP:端口 打开）",
  "app.bad_access": "访问方式只能是：只在本机、内网、对外开放",
  "app.bad_name": "实例名只能用小写字母、数字和连字符",

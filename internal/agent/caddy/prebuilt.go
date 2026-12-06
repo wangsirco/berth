@@ -20,6 +20,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/wangsirco/berth/internal/sysexec"
 )
 
 type prebuilt struct {
@@ -75,7 +77,8 @@ func loadPrebuilt(ctx context.Context, p prebuilt, tag string) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("download: HTTP %d", resp.StatusCode)
 	}
-	f, err := os.CreateTemp("", "berth-edge-*.tar.gz")
+	// on disk, not in /tmp: see sysexec.DiskTemp
+	f, err := os.CreateTemp(sysexec.DiskTemp(), "berth-edge-*.tar.gz")
 	if err != nil {
 		return err
 	}
@@ -89,7 +92,10 @@ func loadPrebuilt(ctx context.Context, p prebuilt, tag string) error {
 	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, p.SHA256) {
 		return fmt.Errorf("checksum does not match (got %s…)", got[:12])
 	}
-	out, err := exec.CommandContext(c, "docker", "load", "-i", f.Name()).CombinedOutput()
+	// docker load reads the whole file: in a scope of its own, so that reading does not
+	// count against the agent's memory budget (it stalled there on fresh installs)
+	name, args := sysexec.Scoped("docker", "load", "-i", f.Name())
+	out, err := exec.CommandContext(c, name, args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("docker load: %s", lastLines(string(out), 3))
 	}

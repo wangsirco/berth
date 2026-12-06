@@ -27,6 +27,7 @@ type fakeAgent struct {
 	files      map[string]string
 	ptyOwner   string
 	edgeConfig string // last config loaded into the fake Caddy
+	edgeDown   bool   // the website entry is not set up yet (edge/prepare sets it up)
 	publicIP   string
 	diag       fakeDiag
 	logsDir    string
@@ -146,7 +147,17 @@ func (c *tc) withFakeAgent() *fakeAgent {
 		agent.WriteJSON(w, 200, []map[string]any{{"id": "pty_1", "owner": f.ptyOwner}})
 	})
 	s.Handle("GET /v1/edge/status", func(w http.ResponseWriter, r *http.Request, _ []byte) {
-		agent.WriteJSON(w, 200, map[string]any{"installed": true, "running": true, "image": "berth/caddy:test"})
+		f.mu.Lock()
+		up := !f.edgeDown
+		f.mu.Unlock()
+		agent.WriteJSON(w, 200, map[string]any{"installed": up, "running": up, "image": "berth/caddy:test"})
+	})
+	s.Handle("POST /v1/edge/prepare", func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		f.record("edge-prepare")
+		f.mu.Lock()
+		f.edgeDown = false
+		f.mu.Unlock()
+		agent.WriteJSON(w, 200, map[string]any{})
 	})
 	s.Handle("POST /v1/edge/validate", func(w http.ResponseWriter, r *http.Request, body []byte) {
 		f.record("validate")

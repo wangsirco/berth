@@ -230,7 +230,7 @@ export function InstallWizard({ app, host, root, onClose, onDone }: { app: Manif
             {row(<FolderOpen className="mt-0.5 size-4 shrink-0 text-acc" />, t('nstore.c_where'), dir)}
             {row(<Globe className="mt-0.5 size-4 shrink-0 text-acc" />, domain.trim() ? 'https://' + domain.trim().toLowerCase() : t('nstore.c_no_address'), '127.0.0.1:' + port)}
             {grants.map((g) => row(<FolderOpen key={g.path} className="mt-0.5 size-4 shrink-0 text-acc" />, g.write ? t('nstore.c_rw') : t('nstore.c_ro'), g.path))}
-            {row(<ArchiveRestore className="mt-0.5 size-4 shrink-0 text-acc" />, backup ? t('nstore.c_backup', { parts: FOLDER_ORDER.filter((f) => parts[f]).map((f) => t('nstore.folder_' + f)).join('、') }) : t('nstore.c_no_backup'))}
+            {row(<ArchiveRestore className="mt-0.5 size-4 shrink-0 text-acc" />, backup ? t('nstore.c_backup', { parts: FOLDER_ORDER.filter((f) => parts[f]).map((f) => t('nstore.folder_' + f)).join(t('list.sep')) }) : t('nstore.c_no_backup'))}
           </ul>
         </div>}
       </div>

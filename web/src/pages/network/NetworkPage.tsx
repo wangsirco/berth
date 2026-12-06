@@ -328,7 +328,7 @@ export function Waf() {
   return (
     <>
       {bx.data && !bx.data.waf.installed && <NeedsExtension id="waf" />}
-      <Notice>{on.length === 0 ? t('network.waf_none') : t('network.waf_on', { list: on.map((x) => x.domain + '（' + t('sites.waf_' + x.mode) + '）').join('、') })}{' '}{t(d.data.ban ? 'network.waf_ban_on' : 'network.waf_ban_off')}</Notice>
+      <Notice>{on.length === 0 ? t('network.waf_none') : t('network.waf_on', { list: on.map((x) => x.domain + '（' + t('sites.waf_' + x.mode) + '）').join(t('list.sep')) })}{' '}{t(d.data.ban ? 'network.waf_ban_on' : 'network.waf_ban_off')}</Notice>
       <Box title={t('network.waf_events')} count={d.data.items.length} right={
         <Select className="h-7 text-[12.5px]" value={String(site)} onChange={(e) => setSite(Number(e.target.value))}>
           <option value="0">{t('network.all_sites')}</option>

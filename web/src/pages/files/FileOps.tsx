@@ -86,7 +86,7 @@ export function MoveDialog({ op, items, dir, top, onClose, onDone }: { op: 'move
   const same = op === 'move' && dest === dir
   return (
     <Dialog open wide onOpenChange={(o) => !o && onClose()} title={t('fops.' + op + '_title', { n: items.length })}
-      description={<span className="num">{items.slice(0, 3).map((e) => e.name).join('、')}{items.length > 3 ? t('fops.and_more', { n: items.length - 3 }) : ''}</span>}
+      description={<span className="num">{items.slice(0, 3).map((e) => e.name).join(t('list.sep'))}{items.length > 3 ? t('fops.and_more', { n: items.length - 3 }) : ''}</span>}
       footer={<>
         <span className="num min-w-0 truncate text-[12.5px] text-mute">{t('fops.to', { dir: dest })}</span>
         <Button className="ml-auto" onClick={onClose}>{t('common.cancel')}</Button>

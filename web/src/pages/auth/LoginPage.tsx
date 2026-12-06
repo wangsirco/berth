@@ -85,7 +85,7 @@ export default function LoginPage() {
           {err && <Notice tone="bad">{err}</Notice>}
           <div className="rounded-[var(--radius-box)] bg-soft px-3 py-2 text-[12.5px] text-mute" data-second-why>
             <p>{t(why.reason === 'exposed' ? 'login.why_exposed' : 'login.why_account')}</p>
-            <p className="mt-1">{t('login.your_methods')}{[second.includes('totp') && t('login.m_totp'), second.includes('passkey') && t('login.m_passkey', { names: why.names.join('、') })].filter(Boolean).join(t('login.m_or'))}</p>
+            <p className="mt-1">{t('login.your_methods')}{[second.includes('totp') && t('login.m_totp'), second.includes('passkey') && t('login.m_passkey', { names: why.names.join(t('list.sep')) })].filter(Boolean).join(t('login.m_or'))}</p>
             {!second.includes('totp') && <p className="mt-1">{t('login.no_totp_box')}</p>}
           </div>
           {second.includes('totp') && (
@@ -103,7 +103,7 @@ export default function LoginPage() {
           )}
           <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />{t('login.remember')}</label>
           {second.includes('passkey') && pkOK && <Button className="w-full" variant={second.includes('totp') ? 'default' : 'primary'} onClick={viaPasskey} disabled={busy}><KeyRound className="size-4" />{t(second.includes('totp') ? 'login.use_passkey_instead' : 'login.passkey')}</Button>}
-          {second.includes('passkey') && !second.includes('totp') && (!pkOK || err) && <Notice tone="warn">{(!pkOK ? (onIPAddress() ? t('login.passkey_needs_name') : t('login.passkey_unsupported')) + ' ' : '') + t('login.passkey_stuck', { names: why.names.join('、') })}</Notice>}
+          {second.includes('passkey') && !second.includes('totp') && (!pkOK || err) && <Notice tone="warn">{(!pkOK ? (onIPAddress() ? t('login.passkey_needs_name') : t('login.passkey_unsupported')) + ' ' : '') + t('login.passkey_stuck', { names: why.names.join(t('list.sep')) })}</Notice>}
           {second.includes('recovery') && <button className="text-[12.5px] text-acc hover:underline" onClick={() => { setRecovery(!recovery); setCode('') }}>{recovery ? t('login.use_totp') : t('login.use_recovery')}</button>}
         </div>
       </AuthCard>

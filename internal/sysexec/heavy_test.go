@@ -19,3 +19,13 @@ func TestHeavyThroughEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestDiskTemp(t *testing.T) {
+	d := t.TempDir()
+	if got := diskTemp(d); got != d {
+		t.Fatalf("existing folder: got %q", got)
+	}
+	if got := diskTemp(d + "/missing"); got != "" {
+		t.Fatalf("missing folder should fall back to the system default, got %q", got)
+	}
+}

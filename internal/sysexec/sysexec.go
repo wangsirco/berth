@@ -46,6 +46,19 @@ func Scoped(name string, args ...string) (string, []string) {
 	return "systemd-run", append([]string{"--scope", "--quiet", "--collect", "--", name}, args...)
 }
 
+// DiskTemp is the folder for big temporary files the agent writes itself (downloads it
+// checks before using). On Fedora /tmp is kept in memory (tmpfs), and a file there counts
+// against the agent's small memory budget and cannot be given back: a 40 MB download
+// alone pushes the agent past it and stalls it. /var/tmp is on disk.
+func DiskTemp() string { return diskTemp("/var/tmp") }
+
+func diskTemp(dir string) string {
+	if st, err := os.Stat(dir); err == nil && st.IsDir() {
+		return dir
+	}
+	return "" // the system's usual temporary folder
+}
+
 // isHeavy judges by the program that runs: `env VAR=… apt-get …` is apt-get (Debian's package
 // installs went through env and so stayed in the agent's cgroup, throttled to a standstill).
 func isHeavy(name string, args []string) bool {

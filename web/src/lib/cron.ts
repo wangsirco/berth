@@ -21,7 +21,7 @@ export function describeCron(expr: string, t: T): string {
   if (!at) return expr
   if (dom === '*' && dow === '*') return t('cron.daily', { at })
   if (dom === '*' && /^[0-7](,[0-7])*$/.test(dow)) {
-    const days = dow.split(',').map((d) => t('cron.dow_' + (Number(d) % 7))).join('、')
+    const days = dow.split(',').map((d) => t('cron.dow_' + (Number(d) % 7))).join(t('list.sep'))
     return t('cron.weekly', { days, at })
   }
   if (dow === '*' && isNum(dom)) return t('cron.monthly', { d: dom, at })

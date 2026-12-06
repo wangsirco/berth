@@ -68,12 +68,17 @@ func dropNftTable(ctx context.Context, name string) {
 
 func ensureNftBootUnit(ctx context.Context) {
 	p := filepath.Join("/etc/systemd/system", nftBootUnit)
-	if b, err := os.ReadFile(p); err == nil && string(b) == nftBootUnitText {
-		return
+	if b, err := os.ReadFile(p); err != nil || string(b) != nftBootUnitText {
+		os.WriteFile(p, []byte(nftBootUnitText), 0o644)
+		run(ctx, "systemctl", "daemon-reload")
+		run(ctx, "systemctl", "enable", nftBootUnit)
 	}
-	os.WriteFile(p, []byte(nftBootUnitText), 0o644)
-	run(ctx, "systemctl", "daemon-reload")
-	run(ctx, "systemctl", "enable", nftBootUnit)
+	// started too, not only enabled: otherwise it shows as stopped until the next reboot
+	// (the panel's service list then reports the firewall down). Starting it only loads the
+	// saved tables again, which replaces each table with itself.
+	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", nftBootUnit).Run() != nil {
+		run(ctx, "systemctl", "start", nftBootUnit)
+	}
 }
 
 // RestoreNftTables reloads the saved tables (the agent calls it when it starts, in case the

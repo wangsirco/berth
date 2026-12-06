@@ -71,7 +71,7 @@ export function ConnectDialog({ path, onClose, onShareLink, onInbox }: { path: s
         </div>
 
         {tab === 'smb' && (smbHere ? <div className="space-y-3">
-          <Notice><b>{t('conn.smb_on', { name: smbHere.name })}</b> · {smbHere.write ? t('conn.rw') : t('conn.ro')} · {smbHere.users.join('、') || t('conn.guest')}</Notice>
+          <Notice><b>{t('conn.smb_on', { name: smbHere.name })}</b> · {smbHere.write ? t('conn.rw') : t('conn.ro')} · {smbHere.users.join(t('list.sep')) || t('conn.guest')}</Notice>
           <Box title={t('conn.how_connect')}>
             <div className="space-y-2 px-4 py-3">
               {[['mac', `smb://${where}/${smbHere.name}`, Apple], ['win', `\\\\${where}\\${smbHere.name}`, MonitorSmartphone]].map(([k, url]) => (

@@ -159,7 +159,7 @@ export function AddPasskeyThere({ host, others }: { host: string; others: string
   return (
     <div className="rounded-[var(--radius-box)] border border-warn/50 bg-[color-mix(in_srgb,var(--warn)_8%,var(--canvas))] px-3 py-2.5" data-add-passkey-there>
       <p className="flex items-start gap-1.5 font-semibold text-[13px]"><Fingerprint className="mt-0.5 size-4 shrink-0 text-warn" />{t('ptun.pk_missing', { host })}</p>
-      <p className="mt-1 text-mute">{others.length ? t('ptun.pk_missing_d', { names: others.join('、'), host }) : t('ptun.pk_none_d', { host })}</p>
+      <p className="mt-1 text-mute">{others.length ? t('ptun.pk_missing_d', { names: others.join(t('list.sep')), host }) : t('ptun.pk_none_d', { host })}</p>
       <Button size="sm" variant="primary" className="mt-2" disabled={busy} onClick={() => void go()}><Fingerprint className="size-3.5" />{t('ptun.pk_add', { host })}</Button>
     </div>
   )

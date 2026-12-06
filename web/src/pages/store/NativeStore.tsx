@@ -216,7 +216,7 @@ function UninstallWizard({ app, dir, grants, onClose, onDone }: { app: Manifest;
       footer={<><Button className="ml-auto" onClick={onClose}>{t('common.cancel')}</Button><Button variant="danger" disabled={!ok} onClick={() => run('napp.remove', { id: app.id, keep_data: mode === 'keep' }, { host, onDone: () => { onClose(); onDone() } })}>{t('nstore.uninstall')}</Button></>}>
       <div className="space-y-3 px-4 py-3 text-[13px]" data-uninstall-wizard>
         <div><b>{t('nstore.un_goes')}</b><p className="text-mute">{t('nstore.un_goes_d')}</p></div>
-        {grants.length > 0 && <div><b>{t('nstore.un_grants')}</b><p className="num text-[12px] text-mute">{grants.join('、')}</p></div>}
+        {grants.length > 0 && <div><b>{t('nstore.un_grants')}</b><p className="num text-[12px] text-mute">{grants.join(t('list.sep'))}</p></div>}
         <div className="space-y-1.5">
           <b>{t('nstore.un_data')}</b>
           <label className="flex items-start gap-2"><input type="radio" className="mt-0.5" checked={mode === 'keep'} onChange={() => setMode('keep')} /><span>{t('nstore.un_keep')}<span className="num block text-[12px] text-mute">{dir}/data · {dir}/config</span></span></label>
@@ -244,7 +244,7 @@ function AppBackup({ app, dir }: { app: Manifest; dir: string }) {
         {parts.map((f) => (
           <div key={f} className="flex items-center gap-2">
             <span className={'size-2 rounded-full ' + (covered(f) ? 'bg-ok' : app.folders[f].backup === 'required' ? 'bg-bad' : 'bg-line')} />
-            <b>{t('nstore.folder_' + f)}</b><span className="text-mute">{covered(f) ? t('nstore.backed_up_by', { jobs: jobs.filter((j) => j.sources.some((s) => s.ref === dir || s.ref === dir + '/' + f)).map((j) => j.name).join('、') }) : t('nstore.not_backed_up')}</span>
+            <b>{t('nstore.folder_' + f)}</b><span className="text-mute">{covered(f) ? t('nstore.backed_up_by', { jobs: jobs.filter((j) => j.sources.some((s) => s.ref === dir || s.ref === dir + '/' + f)).map((j) => j.name).join(t('list.sep')) }) : t('nstore.not_backed_up')}</span>
           </div>
         ))}
         {b.data && !b.data.targets.length && <p className="text-[12.5px] text-mute">{t('nstore.no_target')} <a className="text-acc underline" href="/local/backup">{t('nstore.add_target')}</a></p>}

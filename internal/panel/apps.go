@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wangsirco/berth/internal/agent/caddy"
 	"github.com/wangsirco/berth/internal/agent/docker"
 	"github.com/wangsirco/berth/internal/agent/metrics"
 	"github.com/wangsirco/berth/internal/agentproto"
@@ -449,6 +450,11 @@ func init() {
 				}
 				plan.Summary = "plan.app.install_site"
 				plan.SummaryP["domain"] = st.Primary()
+				// a site needs the website entry: when it is not running, it is set up first, in this same install
+				if es, err := a.edgeStatus(env.Ctx, env.Host); err == nil && !es.Running {
+					plan.Commands = append(plan.Commands, "# "+T("zh-CN", "app.edge_first", nil))
+					plan.Affected = append(plan.Affected, projObj(caddy.Project, env.Host))
+				}
 				plan.Commands = append(plan.Commands, fmt.Sprintf("site %s → %s:%d (HTTPS %s)", strings.Join(st.Domains, ", "), st.Target.Container, st.Target.Port, st.TLS.Mode))
 			}
 			return plan, nil
@@ -504,6 +510,9 @@ func init() {
 			if p.Access == "public" && len(p.Sites) == 0 {
 				env.Log("::step 3 site")
 				siteRaw, err := appSite(app, p, compose)
+				if err == nil {
+					err = a.edgeUpFirst(env)
+				}
 				if err == nil {
 					var out any
 					if out, _, err = k.Apply(env, siteRaw); err == nil {
@@ -808,4 +817,17 @@ func appSite(app appstore.App, p installParams, compose string) (json.RawMessage
 		site["tls"] = map[string]any{"mode": "auto"}
 	}
 	return json.Marshal(site)
+}
+
+// edgeUpFirst sets up the website entry when it is not running, so that a site asked for
+// along with something else (an app made public) is really made instead of skipped.
+func (a *App) edgeUpFirst(env change.Env) error {
+	st, err := a.edgeStatus(env.Ctx, env.Host)
+	if err != nil || st.Running {
+		return err
+	}
+	env.Log("::note app.edge_first")
+	k, _ := change.Get("edge.install")
+	_, _, err = k.Apply(env, json.RawMessage(`{}`))
+	return err
 }

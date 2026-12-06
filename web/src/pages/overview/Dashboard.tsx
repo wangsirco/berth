@@ -86,7 +86,7 @@ export function Tiles({ s, host, compact }: { s: Summary; host: string; compact?
     tone: s.containers.running < s.containers.total ? 'warn' : undefined })
   if (s.vms && s.vms.total > 0) tiles.push({ key: 'vm', to: 'vms', title: t('nav.vms'), big: `${s.vms.running}/${s.vms.total}`, detail: t('dash.running') })
   tiles.push({ key: 'traffic', to: 'network?tab=traffic', title: t('dash.traffic_today'), big: `↓${bytes(s.traffic_today.rx)} ↑${bytes(s.traffic_today.tx)}`,
-    detail: (s.traffic_today.top ?? []).length ? t('dash.top', { list: s.traffic_today.top.map((x) => `${x.name} ${bytes(x.rx + x.tx)}`).join('、') }) : t('dash.no_traffic') })
+    detail: (s.traffic_today.top ?? []).length ? t('dash.top', { list: s.traffic_today.top.map((x) => `${x.name} ${bytes(x.rx + x.tx)}`).join(t('list.sep')) }) : t('dash.no_traffic') })
   const sec = s.security
   tiles.push({ key: 'sec', to: 'network?tab=bans', title: t('dash.security'), big: `${sec.bans}`,
     detail: t('dash.security_detail', { fails: sec.auth_failures, waf: sec.waf_blocked }), tone: sec.auth_failures > 50 ? 'warn' : undefined })

@@ -158,3 +158,34 @@ func TestAppInstallAccess(t *testing.T) {
 		t.Fatalf("lan compose: %s", lan)
 	}
 }
+
+// Making an app public when the website entry is not set up yet sets the entry up first,
+// in the same install, instead of leaving the app without its site.
+func TestAppInstallPublicSetsUpTheEntry(t *testing.T) {
+	appHealthWait = 100 * time.Millisecond
+	c := newTC(t)
+	fa := c.withFakeAgent()
+	fa.edgeDown = true
+	c.mkUser("root", "correct horse 9", "super")
+	c.login("root", "correct horse 9")
+	p := map[string]any{"app": "it-tools", "name": "pub", "values": map[string]string{"HTTP_PORT": "8283"},
+		"access": "public", "site": map[string]any{"domains": []string{"tools.example.net"}, "tls": map[string]any{"mode": "internal"}}}
+	if _, plan := c.do("POST", "/api/v1/hosts/local/changes/app.install?plan=1", p); !strings.Contains(toJSON(plan), "网站入口没在运行") {
+		t.Fatalf("the preview does not say the entry is set up first: %v", plan)
+	}
+	_, out := c.do("POST", "/api/v1/hosts/local/changes/app.install", p)
+	id, _ := out["id"].(string)
+	if st := c.waitChange(id); st != "done" {
+		t.Fatalf("install: %s %v", st, out)
+	}
+	ch, _ := c.app.pipe.Get(id)
+	if !fa.called("edge-prepare") {
+		t.Fatalf("entry not set up: %s", ch.Log)
+	}
+	if sites := c.app.sitesForProject("local", "pub"); len(sites) != 1 {
+		t.Fatalf("site not made: %+v %s", sites, ch.Log)
+	}
+	if strings.Contains(string(ch.Result), "site_error") {
+		t.Fatalf("site error: %s", ch.Result)
+	}
+}

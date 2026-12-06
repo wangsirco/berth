@@ -197,7 +197,7 @@ export function TrafficWidget() {
         <div className="flex items-center gap-1.5 text-[19px] font-semibold"><ArrowDown className="size-4 text-acc" />{s ? bytes(s.traffic_today.rx) : '—'}</div>
         <div className="flex items-center gap-1.5 text-[15px] text-mute"><ArrowUp className="size-4" />{s ? bytes(s.traffic_today.tx) : '—'}</div>
       </div>
-      {s && (s.traffic_today.top ?? []).length > 0 && <p className="mt-2 truncate text-[12px] text-mute">{s.traffic_today.top.slice(0, 2).map((x) => x.name).join('、')}</p>}
+      {s && (s.traffic_today.top ?? []).length > 0 && <p className="mt-2 truncate text-[12px] text-mute">{s.traffic_today.top.slice(0, 2).map((x) => x.name).join(t('list.sep'))}</p>}
     </WCard>
   )
 }
