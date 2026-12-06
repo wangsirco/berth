@@ -81,7 +81,10 @@ export default function Rules() {
         <span className="flex items-center gap-2"><b>{t('secu.attack_preset')}</b>
           <Segmented value={presets.data?.attack ?? 'tighten'} onChange={(v) => manage && run('sec.preset.apply', { preset: 'attack:' + v }, { host })} options={['notify', 'tighten', 'tighten_cf'].map((v) => ({ value: v, label: t('secu.ap_' + v) }))} /></span>
       </div>
-      <AttackPlan preset={presets.data?.attack ?? 'tighten_cf'} />
+      <div className="grid gap-3 lg:grid-cols-2">
+        <MachinePlan current={presets.data?.machine ?? 'standard'} />
+        <AttackPlan preset={presets.data?.attack ?? 'tighten_cf'} />
+      </div>
       <p className="text-[12.5px] text-mute">{t('secu.layers_hint')}</p>
       {problem('nobody').map((x, i) => <Notice key={'n' + i} tone="bad">{t('secu.pr_nobody', { name: p.objects.find((o) => o.id === x.object)?.name ?? x.object ?? '' })}</Notice>)}
       {problem('duplicate').map((x, i) => (
@@ -413,6 +416,26 @@ export function ObjectSecurity({ object: objectId, app, name }: { object?: strin
 
 // AttackPlan: what happens in a traffic flood, in proportion to its size — and, without
 // Cloudflare in front, what the edge on this machine can and cannot do about it.
+// MachinePlan spells out what each whole-machine level does, with the current one marked.
+function MachinePlan({ current }: { current: string }) {
+  const t = useT()
+  return (
+    <div className="rounded-md border border-line px-4 py-3 text-[12.5px]" data-machine-plan>
+      <div className="mb-1.5 font-semibold text-[13px]">{t('secu.mplan_title')}</div>
+      <ul className="space-y-1.5">
+        {['relaxed', 'standard', 'strict'].map((v) => (
+          <li key={v} className={v === current ? 'text-fg' : 'text-mute'}>
+            <b className="font-semibold">{t('secu.mp_' + v)}</b>
+            {v === current && <span className="ml-1.5 rounded bg-acc/15 px-1 text-[11px] text-acc">{t('secu.mplan_current')}</span>}
+            <span className="ml-1.5">{t('secu.mplan_' + v)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-mute">{t('secu.mplan_note')}</p>
+    </div>
+  )
+}
+
 function AttackPlan({ preset }: { preset: string }) {
   const t = useT()
   const { host } = useHost()

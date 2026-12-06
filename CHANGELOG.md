@@ -30,6 +30,7 @@
 
 ### 其他改进
 - 「确认」可以分严格、标准、宽松三档，低风险操作不再每次都要确认。
+- 安全规则页写清了整机防护「宽松、标准、严格」三档各自会做什么：什么时候自动封禁、什么时候提醒你。
 - 首页的提醒可以关掉或收起。
 - 修复了打开任务列表时偶尔出错的问题，以及服务器没有网卡或磁盘数据时首页出错的问题。
 
@@ -43,7 +44,7 @@ This release rebuilds security notifications: quiet day to day, and an immediate
 - **SEO**: a new SEO tab generates sitemap and llms.txt and submits changes to IndexNow, Google and Baidu, by site or domain.
 - **Files**: move and copy, extract to a chosen folder, and a dedicated upload dialog.
 - **Sites**: create a database together with a new site and see its connection details; default welcome, 404 and error pages follow the visitor's language.
-- **Also**: strict / standard / relaxed confirmation levels, dismissible home reminders, and fixes for an occasional task-list error and a home-page error on servers without network or disk data.
+- **Also**: the security rules page now explains what the relaxed, standard and strict whole-machine levels each do; strict / standard / relaxed confirmation levels, dismissible home reminders, and fixes for an occasional task-list error and a home-page error on servers without network or disk data.
 
 ## 2.4.0 · 2026-12-01
 
