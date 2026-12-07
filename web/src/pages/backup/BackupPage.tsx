@@ -1,8 +1,9 @@
 import type { StoreData } from '../store/native'
 import { useAppFolders } from '../files/appfolders'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useChange } from '@/components/change/ChangeDialog'
 import { hostPath, useHost } from '@/components/shell/host'
+import { PANEL_PROJECTS } from '@/pages/containers/PanelServices'
 import { TabBar } from '@/components/ui/Tabs'
 import { useParams } from 'react-router-dom'
 import { Migrate } from '../system/Migrate'
@@ -142,8 +143,10 @@ export function TargetDialog({ target, onClose, onDone }: { target?: Target; onC
   const [kind, setKind] = useState(target?.kind ?? 'local')
   const [f, setF] = useState({ name: target?.name ?? '', path: kind === 'local' ? '/srv/berth/backups/restic' : 'berth', endpoint: '', bucket: '', access: '', secret: '', remote: 'drive', token: '', host: '', user: '', pass: '', url: '', vendor: 'other' })
   const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v })
+  // the name can be left empty: it is then named after where it stores (local, s3, sftp, drive…)
+  const autoName = kind === 'rclone' ? f.remote : kind
   const submit = () => {
-    const p: Record<string, unknown> = { id: target?.id, name: f.name, kind, path: f.path }
+    const p: Record<string, unknown> = { id: target?.id, name: f.name.trim() || autoName, kind, path: f.path }
     if (kind === 's3') Object.assign(p, { endpoint: f.endpoint, bucket: f.bucket, access: f.access, secret: f.secret })
     if (kind === 'sftp') Object.assign(p, { options: { host: f.host, user: f.user, ...(f.pass ? { pass: f.pass } : {}) } })
     if (kind === 'rclone') {
@@ -154,10 +157,10 @@ export function TargetDialog({ target, onClose, onDone }: { target?: Target; onC
   }
   return (
     <Dialog open wide onOpenChange={(o) => !o && onClose()} title={target ? t('backup.edit_target', { name: target.name }) : t('backup.new_target')}
-      footer={<><Button className="ml-auto" onClick={onClose}>{t('common.cancel')}</Button><Button variant="primary" onClick={submit} disabled={!f.name}>{t('common.continue')}</Button></>}>
+      footer={<><Button className="ml-auto" onClick={onClose}>{t('common.cancel')}</Button><Button variant="primary" onClick={submit}>{t('common.continue')}</Button></>}>
       <div className="space-y-3 px-4 py-3 text-[13.5px]">
         <Segmented value={kind} onChange={(v) => { setKind(v); if (v !== 'local' && f.path.startsWith('/')) set('path', 'berth') }} options={['local', 's3', 'sftp', 'rclone'].map((k) => ({ value: k, label: t('backup.kind_' + k) }))} />
-        <Field label={t('backup.target_name')}><Input value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="gdrive" /></Field>
+        <Field label={t('backup.target_name')}><Input value={f.name} onChange={(e) => set('name', e.target.value)} placeholder={autoName} /></Field>
         {kind === 's3' && <div className="grid gap-2 sm:grid-cols-2">
           <Field label="Endpoint" hint={t('backup.s3_hint')}><Input value={f.endpoint} onChange={(e) => set('endpoint', e.target.value)} placeholder="https://<account>.r2.cloudflarestorage.com" /></Field>
           <Field label="Bucket"><Input value={f.bucket} onChange={(e) => set('bucket', e.target.value)} /></Field>
@@ -197,10 +200,22 @@ export function JobDialog({ job, targets, prefill, onClose, onDone }: { job?: Jo
   const { host } = useHost()
   const apps = useApi<{ items: { name: string; app_id: string }[] }>(`/api/v1/hosts/${host}/apps`, [host])
   const projects = useApi<{ items: { name: string }[] }>(`/api/v1/hosts/${host}/compose`, [host])
-  const dbs = useApi<{ items: { id: number; name: string; engine: string; container?: string }[] }>(`/api/v1/hosts/${host}/databases`, [host])
-  const [j, setJ] = useState<Job>(() => job ?? { id: 0, name: prefill?.name ?? '', host, target: targets[0]?.id ?? 0, sources: prefill?.sources ?? [], cron: '0 3 * * *', keep: { daily: 7, weekly: 4, monthly: 6 }, stop: false, limit_kbps: 0, drill: true, enabled: true })
+  const dbs = useApi<{ items: { id: number; name: string; engine: string; container?: string; native?: string }[] }>(`/api/v1/hosts/${host}/databases`, [host])
+  const sites = useApi<{ items: { id: number; domains: string[]; target: { type: string } }[] }>(`/api/v1/hosts/${host}/sites`, [host])
+  // the panel's own services are covered by the panel backup, and store apps have their own row
+  const ownProjects = (projects.data?.items ?? []).filter((p) => !PANEL_PROJECTS.has(p.name) && !apps.data?.items.some((a) => a.name === p.name))
+  const [j, setJ] = useState<Job>(() => job ?? { id: 0, name: prefill?.name ?? 'daily', host, target: targets[0]?.id ?? 0, sources: prefill?.sources ?? [], cron: '0 3 * * *', keep: { daily: 7, weekly: 4, monthly: 6 }, stop: false, limit_kbps: 0, drill: true, enabled: true })
   const [path, setPath] = useState('')
   const [dbSel, setDbSel] = useState({ id: '', name: '' })
+  // the databases inside the chosen server, to pick from instead of typing the name
+  const [dbNames, setDbNames] = useState<string[]>([])
+  useEffect(() => {
+    setDbNames([])
+    if (!dbSel.id) return
+    post<{ rows: unknown[][] }>(`/api/v1/hosts/${host}/databases/${dbSel.id}/meta`, { database: '', what: 'databases', table: '' })
+      .then((r) => setDbNames(r.rows.map((x) => String(x[0])).filter((n) => !['mysql', 'information_schema', 'performance_schema', 'sys', 'postgres', 'template0', 'template1'].includes(n))))
+      .catch(() => setDbNames([]))
+  }, [dbSel.id, host])
   const has = (s: Source) => j.sources.some((x) => x.type === s.type && x.ref === s.ref)
   const toggle = (s: Source) => setJ({ ...j, sources: has(s) ? j.sources.filter((x) => !(x.type === s.type && x.ref === s.ref)) : [...j.sources, s] })
   const chip = (s: Source, label: string) => (
@@ -210,10 +225,10 @@ export function JobDialog({ job, targets, prefill, onClose, onDone }: { job?: Jo
   return (
     <Dialog open wide onOpenChange={(o) => !o && onClose()} title={job ? t('backup.edit_job', { name: job.name }) : t('backup.new_job')}
       footer={<><Button className="ml-auto" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" disabled={!j.name || !j.sources.length} onClick={() => run('backup.job.set', { ...j, id: job?.id }, { host, onDone: () => { onDone(); onClose() } })}>{t('common.continue')}</Button></>}>
+        <Button variant="primary" disabled={!j.name || !j.sources.length} onClick={() => run('backup.job.set', { id: job?.id, name: j.name, target: j.target, sources: j.sources, excludes: j.excludes, cron: j.cron, keep: j.keep, stop: j.stop, limit_kbps: j.limit_kbps, drill: j.drill, enabled: j.enabled }, { host, onDone: () => { onDone(); onClose() } })}>{t('common.continue')}</Button></>}>
       <div className="space-y-3 px-4 py-3 text-[13.5px]">
         <div className="grid gap-2 sm:grid-cols-2">
-          <Field label={t('backup.job_name')}><Input value={j.name} onChange={(e) => setJ({ ...j, name: e.target.value })} placeholder="nightly" /></Field>
+          <Field label={t('backup.job_name')}><Input value={j.name} onChange={(e) => setJ({ ...j, name: e.target.value })} placeholder="daily" /></Field>
           <Field label={t('backup.target')}><Select value={String(j.target)} onChange={(e) => setJ({ ...j, target: Number(e.target.value) })}>{targets.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></Field>
         </div>
         <div>
@@ -223,22 +238,29 @@ export function JobDialog({ job, targets, prefill, onClose, onDone }: { job?: Jo
             {(apps.data?.items.length ?? 0) > 0 && <div className="flex flex-wrap items-center gap-1"><span className="w-20 text-[12px] text-mute">{t('backup.src_apps')}</span>{apps.data!.items.map((a) => chip({ type: 'app', ref: a.name }, a.name))}</div>}
             {(store.data?.installed.length ?? 0) > 0 && <div className="flex flex-wrap items-center gap-1"><span className="w-20 text-[12px] text-mute">{t('backup.src_store')}</span>
               {store.data!.installed.flatMap((x) => { const m = store.data!.catalog.find((c) => c.id === x.id); return (['data', 'config'] as const).filter((f) => m?.folders[f]).map((f) => chip({ type: 'path', ref: x.dir + '/' + f }, `${m?.name ?? x.id} · ${t('nstore.folder_' + f)}`)) })}</div>}
-            {(projects.data?.items.length ?? 0) > 0 && <div className="flex flex-wrap items-center gap-1"><span className="w-20 text-[12px] text-mute">{t('backup.src_projects')}</span>{projects.data!.items.filter((p) => !apps.data?.items.some((a) => a.name === p.name)).map((p) => chip({ type: 'project', ref: p.name }, p.name))}</div>}
+            {ownProjects.length > 0 && <div className="flex flex-wrap items-center gap-1"><span className="w-20 text-[12px] text-mute">{t('backup.src_projects')}</span>{ownProjects.map((p) => chip({ type: 'project', ref: p.name }, p.name))}</div>}
+            {(sites.data?.items.filter((x) => x.target.type === 'static' || x.target.type === 'php').length ?? 0) > 0 && <div className="flex flex-wrap items-center gap-1"><span className="w-20 text-[12px] text-mute">{t('backup.src_sites')}</span>
+              {sites.data!.items.filter((x) => x.target.type === 'static' || x.target.type === 'php').map((x) => chip({ type: 'path', ref: '/srv/berth/caddy/sites/' + x.domains[0] }, x.domains[0]))}</div>}
             <div className="flex flex-wrap items-center gap-1"><span className="w-20 text-[12px] text-mute">{t('backup.src_dbs')}</span>
               {j.sources.filter((s) => s.type === 'database').map((s) => chip(s, (dbs.data?.items.find((d) => String(d.id) === s.ref.split('/')[0])?.name ?? s.ref.split('/')[0]) + '/' + s.ref.split('/')[1]))}
-              <Select value={dbSel.id} onChange={(e) => setDbSel({ ...dbSel, id: e.target.value })} aria-label={t('backup.src_dbs')}><option value="">—</option>{dbs.data?.items.filter((d) => d.container && d.engine !== 'redis').map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select>
-              <Input className="w-32" value={dbSel.name} onChange={(e) => setDbSel({ ...dbSel, name: e.target.value })} placeholder={t('db.name')} aria-label={t('db.name')} />
+              <Select value={dbSel.id} onChange={(e) => setDbSel({ ...dbSel, id: e.target.value })} aria-label={t('backup.src_dbs')}><option value="">—</option>{dbs.data?.items.filter((d) => (d.container || d.native) && d.engine !== 'redis' && d.engine !== 'sqlite').map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select>
+              {dbNames.length > 0
+                ? <Select value={dbSel.name} onChange={(e) => setDbSel({ ...dbSel, name: e.target.value })} aria-label={t('db.name')}><option value="">—</option>{dbNames.map((n) => <option key={n}>{n}</option>)}</Select>
+                : <Input className="w-32" value={dbSel.name} onChange={(e) => setDbSel({ ...dbSel, name: e.target.value })} placeholder={t('db.name')} aria-label={t('db.name')} />}
               <Button size="sm" disabled={!dbSel.id || !dbSel.name} onClick={() => { toggle({ type: 'database', ref: dbSel.id + '/' + dbSel.name }); setDbSel({ id: '', name: '' }) }}>＋</Button>
             </div>
             <div className="flex flex-wrap items-center gap-1"><span className="w-20 text-[12px] text-mute">{t('backup.src_paths')}</span>
-              {j.sources.filter((s) => s.type === 'path' && !appLabel(s.ref)).map((s) => chip(s, s.ref))}
-              <Input className="w-64" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/srv/berth/sites" aria-label={t('backup.src_paths')} />
+              {j.sources.filter((s) => s.type === 'path' && !appLabel(s.ref) && !s.ref.startsWith('/srv/berth/caddy/sites/')).map((s) => chip(s, s.ref))}
+              <Input className="w-64" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/home" aria-label={t('backup.src_paths')} />
               <Button size="sm" disabled={!path.startsWith('/')} onClick={() => { toggle({ type: 'path', ref: path }); setPath('') }}>＋</Button>
             </div>
           </div>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
-          <Field label={t('pipeline.cron')} hint={t('pipeline.cron_hint')}><Input value={j.cron} onChange={(e) => setJ({ ...j, cron: e.target.value })} /></Field>
+          <Field label={t('pipeline.cron')} hint={t('pipeline.cron_hint')}>
+            <Input value={j.cron} onChange={(e) => setJ({ ...j, cron: e.target.value })} />
+            {j.cron.trim() && <p className="mt-1 text-[12px] text-acc">{describeCron(j.cron, t)}</p>}
+          </Field>
           <Field label={t('backup.limit')}><Input type="number" min={0} value={j.limit_kbps || ''} onChange={(e) => setJ({ ...j, limit_kbps: Number(e.target.value) || 0 })} placeholder={t('backup.unlimited')} /></Field>
         </div>
         <div>

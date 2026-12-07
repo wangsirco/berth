@@ -2,6 +2,7 @@ package panel
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"strconv"
 
@@ -51,7 +52,7 @@ func (a *App) memAvailableMB(host string) int {
 
 func (a *App) handleTasks(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	list, err := a.queue.List(r.URL.Query().Get("host"), limit)
+	list, err := a.listTasks(r.URL.Query().Get("host"), limit)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -106,4 +107,16 @@ func (a *App) handleTaskCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// listTasks is the task list with each task's object named, so several "Install app" tasks
+// can be told apart.
+func (a *App) listTasks(host string, limit int) ([]*tasks.TaskView, error) {
+	list, err := a.queue.List(host, limit)
+	for _, t := range list {
+		var name sql.NullString
+		a.db.QueryRow(`SELECT json_extract(plan, '$.affected[0].name') FROM changes WHERE id=?`, t.ChangeID).Scan(&name)
+		t.Object = name.String
+	}
+	return list, err
 }

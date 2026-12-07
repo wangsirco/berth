@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -40,6 +41,20 @@ func T(locale, code string, params map[string]any) string {
 	}
 	for k, v := range params {
 		val := fmt.Sprint(v)
+		switch m := v.(type) { // a value written in each language: take the reader's
+		case map[string]string:
+			val = cmp.Or(m[locale], m["en"])
+		case map[string]any:
+			val = fmt.Sprint(cmp.Or(m[locale], m["en"]))
+		}
+		if code, ok := v.(string); ok && k == "perm" { // a permission code: say it the way the Members page does
+			if name, ok := messages[locale]["permname."+code]; ok {
+				val = "「" + name + "」"
+				if locale == "en" {
+					val = `"` + name + `"`
+				}
+			}
+		}
 		if raw, ok := v.(string); ok && slices.Contains(rawParams, k) {
 			val = plainDetail(locale, raw)
 		}

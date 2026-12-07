@@ -234,16 +234,31 @@ func (a *App) installChecks(ctx context.Context, host string, app appstore.App, 
 	}
 	var used []int
 	if err := a.call(ctx, host, "GET", "/v1/net/listening", nil, &used); err == nil {
-		for _, p := range app.Ports {
+		taken := map[int]bool{}
+		for _, u := range used {
+			taken[u] = true
+		}
+		for _, p := range app.Ports { // the form's own ports can't be offered to each other either
 			n, _ := strconv.Atoi(values[p.Field])
-			for _, u := range used {
-				if u == n {
-					checks = append(checks, appCheck{Code: "app.check_port", Params: map[string]any{"port": n, "name": p.Name}, Block: true})
+			if taken[n] {
+				free := n + 1
+				for ; free < 65535 && (taken[free] || formPort(app, values, free)); free++ {
 				}
+				checks = append(checks, appCheck{Code: "app.check_port", Params: map[string]any{"port": n, "name": p.Name, "field": p.Field, "free": free}, Block: true})
 			}
 		}
 	}
 	return checks, nil
+}
+
+// formPort: one of the ports the form already asks for.
+func formPort(app appstore.App, values map[string]string, n int) bool {
+	for _, p := range app.Ports {
+		if v, _ := strconv.Atoi(values[p.Field]); v == n {
+			return true
+		}
+	}
+	return false
 }
 
 // ---- kinds ----
@@ -413,7 +428,7 @@ func init() {
 				return change.Plan{}, err
 			}
 			dir := docker.StacksDir + "/" + p.Name
-			envText := app.Env(p.Name, appsRoot+"/"+p.Name, vals)
+			envText := app.Env(p.Name, appsRoot+"/"+p.Name, a.hostTZ(env.Ctx, env.Host), vals)
 			plan := change.Plan{Summary: "plan.app.install", SummaryP: map[string]any{"app": app.Name["zh-CN"], "name": p.Name, "version": app.Version},
 				Risk: change.RiskLow, Undoable: true,
 				Files:    []change.FileDiff{{Path: dir + "/compose.yaml", After: compose}, {Path: dir + "/.env", After: maskedEnv(app, envText)}},
@@ -475,7 +490,7 @@ func init() {
 			if err != nil {
 				return nil, nil, err
 			}
-			envText := app.Env(p.Name, appsRoot+"/"+p.Name, vals)
+			envText := app.Env(p.Name, appsRoot+"/"+p.Name, a.hostTZ(env.Ctx, env.Host), vals)
 			env.Log("::step 0 files")
 			if err := a.call(env.Ctx, env.Host, "PUT", "/v1/compose/projects/"+p.Name+"/files", map[string]any{"compose": compose, "env": envText, "create": true, "data": dataSpec(&app, p.Name)}, nil); err != nil {
 				return nil, nil, err
@@ -593,7 +608,7 @@ func init() {
 				}
 				version = app.Version
 			}
-			if err := a.call(env.Ctx, env.Host, "PUT", "/v1/compose/projects/"+p.Name+"/files", map[string]any{"compose": next, "env": cur.Env, "data": dataSpec(&app, p.Name)}, nil); err != nil {
+			if err := a.call(env.Ctx, env.Host, "PUT", "/v1/compose/projects/"+p.Name+"/files", map[string]any{"compose": next, "env": app.AddMissing(cur.Env), "data": dataSpec(&app, p.Name)}, nil); err != nil {
 				return nil, nil, err
 			}
 			if err := agentOp(env, "/v1/compose/projects/"+p.Name+"/pull", nil); err != nil {
@@ -726,24 +741,50 @@ func (a *App) handleInstallCheck(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	app, vals, err := p.normalize(a)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	rt := ""
-	checks, err := a.installChecks(r.Context(), r.PathValue("host"), app, vals, &rt)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
 	type shown struct {
 		appCheck
 		Message string `json:"message"`
 	}
+	loc := a.locale(r)
+	app, vals, err := p.normalize(a)
+	if err != nil {
+		// a wrong value in the form (a bad name, a port that is not a number): shown on the
+		// form and blocking the button, instead of failing only when it is sent
+		e := errs.From(err)
+		if e.Status != 400 || app.ID == "" {
+			a.fail(w, r, err)
+			return
+		}
+		params := map[string]any{}
+		for k, v := range e.Params {
+			params[k] = v
+		}
+		if k, ok := params["field"].(string); ok {
+			for _, f := range app.Fields {
+				if f.Key == k && f.Label[loc] != "" {
+					params["field"] = f.Label[loc]
+				}
+			}
+		}
+		c := appCheck{Code: e.Code, Params: params, Block: true}
+		writeJSON(w, 200, map[string]any{"checks": []shown{{c, T(loc, c.Code, c.Params)}}})
+		return
+	}
+	host := r.PathValue("host")
+	rt := ""
+	checks, err := a.installChecks(r.Context(), host, app, vals, &rt)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if _, err := a.appInstance(host, p.Name); err == nil {
+		checks = append([]appCheck{{Code: "app.exists", Params: map[string]any{"name": p.Name}, Block: true}}, checks...)
+	} else if _, err := a.findProject(r.Context(), host, p.Name); err == nil {
+		checks = append([]appCheck{{Code: "app.exists", Params: map[string]any{"name": p.Name}, Block: true}}, checks...)
+	}
 	out := []shown{}
 	for _, c := range checks {
-		out = append(out, shown{c, T(a.locale(r), c.Code, c.Params)})
+		out = append(out, shown{c, T(loc, c.Code, c.Params)})
 	}
 	writeJSON(w, 200, map[string]any{"checks": out, "runtime": rt})
 }
@@ -821,6 +862,13 @@ func appSite(app appstore.App, p installParams, compose string) (json.RawMessage
 
 // edgeUpFirst sets up the website entry when it is not running, so that a site asked for
 // along with something else (an app made public) is really made instead of skipped.
+// hostTZ: the server's time zone ("" when it can't be read).
+func (a *App) hostTZ(ctx context.Context, host string) string {
+	var i sysInfo
+	a.call(ctx, host, "GET", "/v1/system/info", nil, &i)
+	return i.Timezone
+}
+
 func (a *App) edgeUpFirst(env change.Env) error {
 	st, err := a.edgeStatus(env.Ctx, env.Host)
 	if err != nil || st.Running {

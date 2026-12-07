@@ -87,7 +87,7 @@ curl -fsSL https://raw.githubusercontent.com/wangsirco/berth/main/scripts/instal
 3. 下载安装包并校验 SHA-256；
 4. 创建 `berth` 系统用户和目录，安装并启动 `berth-agent`、`berth-panel` 两个服务；
 5. 检测公网 IP，并**问你要不要对公网开放面板**：云服务器一般选是（自动设置安全入口、放行防火墙，登录后必须开启二步验证；别忘了在云服务商的安全组里放行 TCP 7090）；家里的机器选否，只对局域网和 Tailscale 放行，以后也可以用 Cloudflare 隧道；
-6. 打印初始化链接：10 分钟内打开它，创建超级管理员。
+6. 打印初始化链接：30 分钟内打开它，创建超级管理员。
 
 已经装过时再运行一次，就是就地升级，数据保留。想每一步先确认，在末尾加 `--ask`：`… | sudo sh -s -- --ask`；不想被问公网访问，可以直接加 `--public` 或 `--private`。
 

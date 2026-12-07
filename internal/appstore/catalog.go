@@ -71,6 +71,8 @@ type App struct {
 		Service string `yaml:"service" json:"service"`
 		Port    int    `yaml:"port" json:"port"`
 	} `yaml:"site" json:"site"`
+	// FirstLogin: how to sign in the first time, shown once the app is installed
+	FirstLogin L10n `yaml:"first_login" json:"first_login,omitempty"`
 	// DataOwner "uid:gid": the image runs as this user, so its data folders are created
 	// for it before the first start (otherwise Docker makes them root-owned).
 	DataOwner string `yaml:"data_owner" json:"-"`
@@ -294,14 +296,43 @@ type FieldError struct{ Key, Code string }
 func (e *FieldError) Error() string { return e.Code + " " + e.Key }
 
 // Env renders the .env for an instance (secrets included; the caller seals it).
-func (a *App) Env(instance, dataDir string, values map[string]string) string {
+// tz is the server's own time zone, so the app's clock matches the server's.
+func (a *App) Env(instance, dataDir, tz string, values map[string]string) string {
+	if tz == "" {
+		tz = "UTC"
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Berth app %s (%s) — managed by Berth\n", a.ID, a.Version)
-	fmt.Fprintf(&b, "BERTH_APP=%s\nBERTH_DATA=%s\nTZ=%s\nPUID=1000\nPGID=1000\n", instance, dataDir, "Asia/Hong_Kong")
+	fmt.Fprintf(&b, "BERTH_APP=%s\nBERTH_DATA=%s\nTZ=%s\nPUID=1000\nPGID=1000\n", instance, dataDir, tz)
 	for _, f := range a.Fields {
 		fmt.Fprintf(&b, "%s=%s\n", f.Key, values[f.Key])
 	}
 	return b.String()
+}
+
+// AddMissing appends the generated passwords a newer version of the app needs and an
+// older install's .env does not have yet (an upgrade would otherwise start it with an empty one).
+func (a *App) AddMissing(env string) string {
+	have := map[string]bool{}
+	for _, l := range strings.Split(env, "\n") {
+		if k, _, ok := strings.Cut(strings.TrimSpace(l), "="); ok {
+			have[k] = true
+		}
+	}
+	for _, f := range a.Fields {
+		if have[f.Key] || f.Type != "password" || !f.Generate {
+			continue
+		}
+		n := f.Length
+		if n == 0 {
+			n = 24
+		}
+		if env != "" && !strings.HasSuffix(env, "\n") {
+			env += "\n"
+		}
+		env += f.Key + "=" + Password(n) + "\n"
+	}
+	return env
 }
 
 // Secret reports whether a field's value must be kept out of logs.

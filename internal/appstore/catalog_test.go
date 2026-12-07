@@ -3,6 +3,8 @@ package appstore
 import (
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 func TestCatalogIsValid(t *testing.T) {
@@ -25,7 +27,7 @@ func TestCatalogIsValid(t *testing.T) {
 			t.Errorf("%s: defaults do not validate: %v", a.ID, err)
 			continue
 		}
-		env := a.Env(a.ID, "/srv/berth/apps/"+a.ID, vals)
+		env := a.Env(a.ID, "/srv/berth/apps/"+a.ID, "UTC", vals)
 		for _, f := range a.Fields {
 			if !strings.Contains(env, f.Key+"=") {
 				t.Errorf("%s: %s missing from .env", a.ID, f.Key)
@@ -54,5 +56,35 @@ func TestValuesChecksInput(t *testing.T) {
 	}
 	if Password(24) == Password(24) {
 		t.Fatal("passwords repeat")
+	}
+}
+
+func TestAddMissingFillsNewPasswordsOnly(t *testing.T) {
+	a := App{Fields: []Field{
+		{Key: "HTTP_PORT", Type: "port", Default: "8184"},
+		{Key: "ADMIN_PASSWORD", Type: "password", Generate: true},
+		{Key: "DB_PASSWORD", Type: "password", Generate: true},
+	}}
+	old := "BERTH_APP=x\nHTTP_PORT=9000\nDB_PASSWORD=keep-me"
+	got := a.AddMissing(old)
+	if !strings.HasPrefix(got, old+"\n") || !strings.Contains(got, "\nADMIN_PASSWORD=") || strings.Count(got, "DB_PASSWORD=") != 1 {
+		t.Fatalf("got %q", got)
+	}
+	if again := a.AddMissing(got); again != got {
+		t.Fatalf("second run changed it: %q", again)
+	}
+}
+
+// every compose file must parse: the panel rewrites it (access, runtime) before it is used
+func TestComposeFilesParse(t *testing.T) {
+	list, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range list {
+		var v map[string]any
+		if err := yaml.Unmarshal([]byte(a.Compose), &v); err != nil {
+			t.Errorf("%s: %v", a.ID, err)
+		}
 	}
 }

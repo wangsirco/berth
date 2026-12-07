@@ -255,7 +255,7 @@ var readTools = map[string]readTool{
 		}},
 	"list_tasks": {scope: "tasks:read", desc: "Running, waiting and recent tasks (long changes such as image pulls).",
 		run: func(a *App, r *http.Request, host string, args map[string]any) (any, error) {
-			return a.queue.List(host, 20)
+			return a.listTasks(host, 20)
 		}},
 	"list_files": {scope: "files:read", desc: "List a directory.", required: []string{"path"},
 		props: map[string]any{"path": map[string]any{"type": "string"}},

@@ -33,7 +33,8 @@ export default function NativeStore() {
   const rest = (useParams()['*'] ?? '').split('/')
   const tab = rest[0] === 'app' ? 'app' : rest[0]
   const d = useApi<StoreData>(`/api/v1/hosts/${host}/store-apps`, [host])
-  useEvents(['change.done'], () => void d.reload())
+  const capps = useApi<{ items: unknown[] }>(`/api/v1/hosts/${host}/apps`, [host]) // container apps count as installed too
+  useEvents(['change.done'], () => { void d.reload(); void capps.reload() })
   const [wizard, setWizard] = useState<Manifest | null>(null)
   if (!d.data) return d.error ? <Notice tone="bad">{d.error.message}</Notice> : null
   const inst = (id: string) => d.data!.installed.find((x) => x.id === id)
@@ -44,8 +45,9 @@ export default function NativeStore() {
     return <AppDetail app={m} inst={i} root={d.data.root} onBack={() => nav(hostPath(host, 'store/installed'))} reload={() => void d.reload()} />
   }
   const list = tab === 'installed' ? d.data.catalog.filter((m) => inst(m.id)) : d.data.catalog
+  const nContainer = capps.data?.items.length ?? 0
   const tabs = (
-    <TabBar label={t('nav.store')} value={tab ?? ''} items={['', 'containers', 'installed'].map((x) => ({ value: x, label: t('nstore.tab_' + (x || 'browse')) + (x === 'installed' ? ` (${d.data!.installed.length})` : ''), to: hostPath(host, 'store' + (x ? '/' + x : '')) }))} />
+    <TabBar label={t('nav.store')} value={tab ?? ''} items={['', 'containers', 'installed'].map((x) => ({ value: x, label: t('nstore.tab_' + (x || 'browse')) + (x === 'installed' ? ` (${d.data!.installed.length + nContainer})` : ''), to: hostPath(host, 'store' + (x ? '/' + x : '')) }))} />
   )
   // the container-based apps are part of the store too, under their own tab
   if (tab === 'containers') return <div className="space-y-3">{tabs}<p className="text-[12.5px] text-mute">{t('nstore.containers_intro')}</p><Suspense fallback={null}><ContainerApps base="store/containers" sub={rest[1] ?? ''} /></Suspense></div>
@@ -54,7 +56,8 @@ export default function NativeStore() {
       {tabs}
       <p className="text-[12.5px] text-mute">{t('nstore.intro')} <Link className="text-acc hover:underline" to={hostPath(host, 'store/containers')}>{t('nstore.docker_link')}</Link></p>
       <CatalogStatus onChecked={() => void d.reload()} />
-      {list.length === 0 && <Notice>{t('nstore.none_installed')}</Notice>}
+      {tab === 'installed' && nContainer > 0 && <Link className="block text-[13px] text-acc hover:underline" to={hostPath(host, 'store/containers/installed')}>{t('nstore.containers_installed', { n: nContainer })}</Link>}
+      {list.length === 0 && !(tab === 'installed' && nContainer > 0) && <Notice>{t('nstore.none_installed')}</Notice>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {list.map((m) => {
           const i = inst(m.id)

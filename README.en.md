@@ -87,7 +87,7 @@ The script does everything:
 3. downloads the package and verifies its SHA-256;
 4. creates the `berth` system user and folders, installs and starts the `berth-agent` and `berth-panel` services;
 5. detects the public IP and **asks whether to open the panel to the internet**: usually yes on a cloud server (a security entry is set, the firewall opened and two-step sign-in required; remember to allow TCP 7090 in the provider's security group), no at home (LAN and Tailscale only, or a Cloudflare Tunnel later);
-6. prints a setup link — open it within 10 minutes to create the super admin.
+6. prints a setup link — open it within 30 minutes to create the super admin.
 
 Run it again to upgrade in place; your data stays. Add `--ask` to confirm each step: `… | sudo sh -s -- --ask`; add `--public` or `--private` to skip the public-access question.
 

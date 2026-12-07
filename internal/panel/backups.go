@@ -515,6 +515,12 @@ func init() {
 			} else if _, err := a.db.Exec(`UPDATE backup_targets SET name=?, kind=?, cfg_enc=? WHERE id=?`, p.Name, cfg.Kind, enc, id); err != nil {
 				return nil, nil, err
 			}
+			if err := a.backupToolsFirst(env); err != nil {
+				if p.ID == 0 {
+					a.db.Exec(`DELETE FROM backup_targets WHERE id=?`, id)
+				}
+				return nil, nil, err
+			}
 			env.Log("initialising the repository at %s", describeTarget(cfg))
 			if err := a.call(env.Ctx, env.Host, "POST", "/v1/backup/init", repo, nil); err != nil {
 				if p.ID == 0 {
@@ -715,11 +721,11 @@ func init() {
 				if on, _ := svc(env).online(p.ToHost); !on {
 					return change.Plan{}, errs.New(409, "agent.offline", "host", p.ToHost)
 				}
-				return change.Plan{Summary: "plan.backup.restore_other", SummaryP: map[string]any{"name": j.Name, "snapshot": p.Snapshot, "target": p.Target, "from": j.Host, "to": p.ToHost},
+				return change.Plan{Summary: "plan.backup.restore_other", SummaryP: map[string]any{"name": j.Name, "snapshot": shortID(p.Snapshot), "target": p.Target, "from": j.Host, "to": p.ToHost},
 					Risk: change.RiskHigh, Commands: []string{"restic restore " + p.Snapshot + " --target " + p.Target + " --verify   # on " + p.ToHost},
 					Affected: []change.Object{{Type: "backup_job", ID: strconv.FormatInt(j.ID, 10), Name: j.Name, Host: j.Host}, {Type: "host", ID: p.ToHost, Name: p.ToHost}}}, nil
 			}
-			plan := change.Plan{Summary: "plan.backup.restore_new", SummaryP: map[string]any{"name": j.Name, "snapshot": p.Snapshot, "target": p.Target}, Risk: change.RiskMedium,
+			plan := change.Plan{Summary: "plan.backup.restore_new", SummaryP: map[string]any{"name": j.Name, "snapshot": shortID(p.Snapshot), "target": p.Target}, Risk: change.RiskMedium,
 				Commands: []string{"restic restore " + p.Snapshot + " --target " + p.Target + " --verify"}, Affected: []change.Object{{Type: "backup_job", ID: strconv.FormatInt(j.ID, 10), Name: j.Name, Host: j.Host}}}
 			for _, i := range p.Include {
 				plan.Commands[0] += " --include " + i
@@ -957,3 +963,18 @@ func (a *App) handleRecoveryKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func removeFile(p string) error { return os.Remove(p) }
+
+// backupToolsFirst: a destination or job needs restic (and rclone for cloud drives); when the
+// server does not have them yet, this same change installs them first.
+func (a *App) backupToolsFirst(env change.Env) error {
+	var t map[string]string
+	if err := a.call(env.Ctx, env.Host, "GET", "/v1/backup/tools", nil, &t); err != nil {
+		return err
+	}
+	if t["restic"] != "" && t["rclone"] != "" {
+		return nil
+	}
+	env.Log("installing restic and rclone first")
+	var out map[string]string
+	return a.streamAgent(env, env.Host, "/v1/backup/tools/install", nil, &out)
+}

@@ -89,3 +89,17 @@ func TestUptimeAlertAndStatusPage(t *testing.T) {
 		t.Fatal("unknown page", resp.StatusCode)
 	}
 }
+
+// A name nobody can find still fails, after the second look through public DNS.
+func TestProbeUnknownNameStillFails(t *testing.T) {
+	old := publicDNS
+	publicDNS = []string{"127.0.0.1:1"} // nothing answers: stays a DNS error
+	defer func() { publicDNS = old }()
+	ok, _, msg := probe(context.Background(), uptimeCheck{Kind: "http", Target: "http://nope.invalid/"})
+	if ok || msg == "" {
+		t.Fatalf("ok=%v msg=%q", ok, msg)
+	}
+	if _, err := net.LookupHost("nope.invalid"); !isDNSErr(err) {
+		t.Fatalf("not seen as a DNS error: %v", err)
+	}
+}

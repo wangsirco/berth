@@ -43,6 +43,7 @@ type TaskView struct {
 	CreatedAt  int64          `json:"created_at"`
 	StartedAt  int64          `json:"started_at,omitempty"`
 	FinishedAt int64          `json:"finished_at,omitempty"`
+	Object     string         `json:"object,omitempty"` // what the task acts on (filled in by the panel)
 }
 
 type Event struct {

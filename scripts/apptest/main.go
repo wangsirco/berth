@@ -103,7 +103,7 @@ func testOne(a appstore.App, base int, runtime string) result {
 		compose = strings.ReplaceAll(compose, "    image: ", "    runtime: "+runtime+"\n    image: ")
 	}
 	os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(compose), 0o644)
-	os.WriteFile(filepath.Join(dir, ".env"), []byte(a.Env(project, filepath.Join(dir, "data"), vals)), 0o600)
+	os.WriteFile(filepath.Join(dir, ".env"), []byte(a.Env(project, filepath.Join(dir, "data"), "UTC", vals)), 0o600)
 	if a.DataOwner != "" { // what the panel's install does (docker.PrepareData)
 		u, g, _ := strings.Cut(a.DataOwner, ":")
 		uid, _ := strconv.Atoi(u)

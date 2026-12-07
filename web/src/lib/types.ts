@@ -56,6 +56,7 @@ export interface TaskView {
   steps: string[]
   step: number
   created_by: string
+  object?: string
   created_at: number
   started_at?: number
   finished_at?: number

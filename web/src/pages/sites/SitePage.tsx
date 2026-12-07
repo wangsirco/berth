@@ -99,7 +99,7 @@ export function SitePage({ id, onChanged }: { id: number; onChanged: () => void 
           {sec === 'access' && <SiteAccess s={s} host={host} manage={manage} />}
           {sec === 'domains' && <DomainsEditor s={s} host={host} manage={manage} onDone={done} />}
           {sec === 'target' && <Box title={t('sitep.s_target')} right={manage && <Button size="sm" onClick={() => setEdit(true)}>{t('sites.edit')}</Button>}>
-            <KV k={t('sites.target')} v={<span className="num">{t('sites.target_' + s.target.type)} · {targetText(s)}{s.target.scheme ? ` (${s.target.scheme})` : ''}</span>} />
+            <KV k={t('sites.target')} v={<span className="num">{t('sites.target_' + s.target.type)}{s.target.type !== 'static' && ' · ' + targetText(s, t)}{s.target.scheme ? ` (${s.target.scheme})` : ''}</span>} />
             {jump && <KV k={t('sitep.where')} v={<Link className="text-acc hover:underline" to={jump.to}>{t(jump.label)}</Link>} />}
             {(s.target.type === 'static' || s.target.type === 'php') && <KV k={t('sitep.dir')} v={<span className="num">{siteDir(s)}</span>} />}
             <p className="px-4 py-3 text-[12.5px] text-mute">{t('sitep.target_hint')}</p>
@@ -146,7 +146,7 @@ function Overview({ s, host, viaTunnel, manage, go, onEdit }: { s: Site; host: s
       <Box title={t('sitep.s_overview')} right={manage && <Button size="sm" onClick={onEdit}>{t('sites.edit')}</Button>}>
         <KV k={t('sitep.primary')} v={<a className="text-acc hover:underline" href={siteURL(s)} target="_blank" rel="noreferrer">{s.domains[0]}</a>} />
         {s.domains.length > 1 && <KV k={t('sitep.others')} v={<div className="flex flex-wrap gap-1">{s.domains.slice(1).map((x) => <Pill key={x}>{x}{redirects.includes(x) ? ' → ' + (o.redirect?.code ?? 301) : ''}</Pill>)}</div>} />}
-        <KV k={t('sites.target')} v={<span className="num">{t('sites.target_' + s.target.type)} · {targetText(s)}</span>} />
+        <KV k={t('sites.target')} v={<span className="num">{t('sites.target_' + s.target.type)}{s.target.type !== 'static' && ' · ' + targetText(s, t)}</span>} />
         <KV k={t('sitep.group')} v={<GroupField s={s} host={host} manage={manage} />} />
         <KV k={t('sitep.reach')} v={<button type="button" className="text-acc hover:underline" onClick={() => go('access')}>{viaTunnel ? t('sitep.reach_tunnel') : t('sitep.reach_direct')} · {t('sitep.see_access')}</button>} />
         <KV k={t('sites.tls')} v={t('sites.tls_' + s.tls.mode)} />

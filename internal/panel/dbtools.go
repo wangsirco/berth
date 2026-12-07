@@ -44,6 +44,9 @@ func init() {
 			if !strings.HasSuffix(p.Path, ".sql") && !strings.HasSuffix(p.Path, ".sql.gz") {
 				return change.Plan{}, errs.New(400, "db.bad_import_file")
 			}
+			if systemDB(d.Engine, p.Database) {
+				return change.Plan{}, errs.New(409, "db.system_db", "name", p.Database)
+			}
 			return change.Plan{Summary: "plan.db.import", SummaryP: map[string]any{"path": p.Path, "db": p.Database, "instance": d.Name}, Risk: change.RiskHigh, Undoable: true,
 				Commands: []string{"# a copy of " + p.Database + " is saved first", loadCmd(d) + " … " + p.Database + " < " + p.Path},
 				Affected: []change.Object{dbObj(d, p.Database)}}, nil

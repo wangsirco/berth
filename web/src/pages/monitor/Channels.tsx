@@ -97,7 +97,7 @@ export function Channels() {
             <Row>
               <Dot state={c.last_error ? 'bad' : c.last_sent ? 'ok' : 'off'} />
               <div className="min-w-0 flex-1">
-                <div className="text-[13.5px] font-semibold">{c.name} <span className="font-normal text-mute">· {t('monitor.kind_' + c.kind)}{c.bot ? ' · @' + c.bot : ''}{c.hint ? ' · ' + c.hint : ''}</span>
+                <div className="text-[13.5px] font-semibold">{c.name} <span className="font-normal text-mute">{[c.name !== t('monitor.kind_' + c.kind) && t('monitor.kind_' + c.kind), c.bot && '@' + c.bot, c.hint].filter(Boolean).map((x) => ' · ' + x).join('')}</span>
                   {c.kind === 'webpush' && here && c.hint && here.includes(c.hint) && <Pill tone="acc" className="ml-2">{t('monitor.this_browser')}</Pill>}
                   {(c.prefs.paused_until ?? 0) > Date.now() / 1000 && <Pill tone="warn" className="ml-2"><BellOff className="mr-1 inline size-3" />{t('monitor.paused_until', { at: datetime(c.prefs.paused_until!) })}</Pill>}
                   {c.kind === 'telegram' && c.prefs.control !== false && <Pill className="ml-2"><Bot className="mr-1 inline size-3" />{t('monitor.tg_control_on')}</Pill>}</div>

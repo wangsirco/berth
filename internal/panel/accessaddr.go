@@ -36,6 +36,39 @@ func (a *App) mainLAN() string {
 	return ""
 }
 
+// lanNameChosen: a LAN name was set on purpose (in setup or settings) or comes from Wharf
+func (a *App) lanNameChosen() bool {
+	if h := a.setting("panel.lan_host"); h != "" && net.ParseIP(h) == nil {
+		return true
+	}
+	l, err := a.wharf()
+	return err == nil && l.DNSName != ""
+}
+
+var mdnsSeen struct {
+	sync.Mutex
+	at     time.Time
+	active bool
+}
+
+// mdnsActive: this machine publishes .local names (avahi running); asked at most once a minute
+func (a *App) mdnsActive(ctx context.Context) bool {
+	mdnsSeen.Lock()
+	defer mdnsSeen.Unlock()
+	if time.Since(mdnsSeen.at) < time.Minute {
+		return mdnsSeen.active
+	}
+	c, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var m struct {
+		Active bool `json:"active"`
+	}
+	if a.call(c, "local", "GET", "/v1/system/mdns", nil, &m) == nil {
+		mdnsSeen.at, mdnsSeen.active = time.Now(), m.Active
+	}
+	return m.Active
+}
+
 // nameURL: https://name, without the port once the edge serves it
 func (a *App) nameURL(h string) string {
 	if h == "" {
@@ -72,6 +105,9 @@ func init() {
 		// where this panel lives (behind the entry gate, so no secret leaks)
 		mux.HandleFunc("GET /api/v1/access/where", func(w http.ResponseWriter, r *http.Request) {
 			lan, pub := a.mainLAN(), a.mainPublic()
+			if !a.lanNameChosen() && !a.mdnsActive(r.Context()) {
+				lan = "" // hostname.local is only a guess until something publishes it: no banner, no move
+			}
 			cur := strings.ToLower(hostOnly(r.Host))
 			pk := func(rp string) int { // Passkeys belong to a name: how many exist on this one
 				var n int

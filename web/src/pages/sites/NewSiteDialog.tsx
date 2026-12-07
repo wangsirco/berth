@@ -111,7 +111,7 @@ export function NewSiteDialog({ site, preset, domains: presetDomains, onClose, o
     }
   })
   const steps: Step[] = site ? [] : [
-    { key: 'site', text: t('sites.step_site', { name: primary || '…', target: targetText({ ...s, target: tgt.type === 'address' ? { ...tgt, upstreams } : tgt, domains } as Site) || t('sites.target_pending') }) },
+    { key: 'site', text: t('sites.step_site', { name: primary || '…', target: targetText({ ...s, target: tgt.type === 'address' ? { ...tgt, upstreams } : tgt, domains } as Site, t) || t('sites.target_pending') }) },
     ...(access && primary ? [{ key: 'access', text: t('sites.step_access_' + access.mode, { target: access.ddns ?? access.ip ?? '' }) }] : []),
     ...(access?.open_ports && access.mode !== 'tunnel' && access.mode !== 'lan' ? [{ key: 'ports', text: t('sites.step_ports') }] : []),
     { key: 'tls', text: t('sites.step_tls_' + s.tls.mode) },

@@ -61,7 +61,7 @@ export default function SitesPage() {
     <ReauthProvider>
       <div className="space-y-3">
         <TabBar label={t('nav.sites')} value={rest[0] === 's' ? '' : tab} items={TABS.map((x) => ({ value: x, label: t('sites.tab_' + (x || 'sites')), to: hostPath(host, 'sites' + (x ? '/' + x : '')) }))}
-          right={tab === '' && manage && edge.data?.running && <>
+          right={tab === '' && manage && <>
             {user?.role === 'super' && <Button size="sm" onClick={() => setImporting(true)}>{t('import.button')}</Button>}
             <Button size="sm" variant="primary" onClick={() => setCreating(true)}>＋ {t('sites.new_title')}</Button>
           </>} />
@@ -86,7 +86,7 @@ export default function SitesPage() {
             </Notice>
           )}
           {sites.error && <Notice tone="bad">{sites.error.message}</Notice>}
-          {sites.data?.items.length === 0 ? <Box title={t('nav.sites')} count={0}><Empty title={t('sites.none')} action={manage && edge.data?.running ? <Button variant="primary" onClick={() => setCreating(true)}>{t('sites.new_title')}</Button> : undefined}>{t('sites.none_hint')}</Empty></Box>
+          {sites.data?.items.length === 0 ? <Box title={t('nav.sites')} count={0}><Empty title={t('sites.none')} action={manage ? <Button variant="primary" onClick={() => setCreating(true)}>{t('sites.new_title')}</Button> : undefined}>{t('sites.none_hint')}</Empty></Box>
             : sites.data && <SiteList host={host} sites={sites.data.items} />}
           {edge.data?.running && <p className="text-[12px] text-mute">{t('sites.edge_note', { image: edge.data.image })}</p>}
         </>}

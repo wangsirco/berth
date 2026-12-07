@@ -1,5 +1,5 @@
 import { ResourceFit } from '@/components/ResourceFit'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useChange } from '@/components/change/ChangeDialog'
 import { hostPath, useHost } from '@/components/shell/host'
@@ -26,12 +26,13 @@ interface CatalogApp {
   id: string; name: L10n; summary: L10n; category: string; version: string; website?: string; arch: string[]
   verified: { arm64_16k: 'ok' | 'crash' | 'untested'; at?: string; note?: string }
   mem_mb: number; disk_mb: number; site?: { service: string; port: number }; ports: { name: string; port: number; field: string; http?: boolean; public?: boolean; proto?: string }[]; fields: FieldDef[]; installed: number
+  first_login?: L10n
 }
 interface Instance {
   name: string; app_id: string; version: string; latest?: string; values: Record<string, string>; runtime?: string; installed_at: number
   site?: { container: string; port: number }; access?: string; sites?: { id: number; domain: string; enabled: boolean }[]
 }
-interface Check { code: string; message: string; block: boolean }
+interface Check { code: string; message: string; block: boolean; params?: Record<string, unknown> }
 
 const letterColor = (id: string) => ['bg-acc', 'bg-acc-2', 'bg-warn', 'bg-ok'][id.length % 4]
 
@@ -104,7 +105,9 @@ function InstallDialog({ app, onClose, onSite }: { app: CatalogApp; onClose: () 
   const run = useChange()
   const { user } = useAuth()
   const { host } = useHost()
-  const [name, setName] = useState(app.id)
+  // a second copy gets its own name from the start (filebrowser-2), not the one already taken
+  const [name, setName] = useState(app.installed > 0 ? `${app.id}-${app.installed + 1}` : app.id)
+  const typed = useRef<Set<string>>(new Set()) // fields the user changed by hand
   const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(app.fields.map((f) => [f.key, f.default ?? ''])))
   const [checks, setChecks] = useState<Check[]>([])
   const [done, setDone] = useState<Change | null>(null)
@@ -114,6 +117,12 @@ function InstallDialog({ app, onClose, onSite }: { app: CatalogApp; onClose: () 
   const [domain, setDomain] = useState('')
   const [dnsCheck, setDnsCheck] = useState<DiagLayer | null>(null)
   const addr = useApi<{ ipv4?: string; lan?: string }>(web ? `/api/v1/hosts/${host}/public-ip` : null, [host])
+  // on a home or office server, start from "the LAN": "this server only" can't be opened from your own computer.
+  // A server whose LAN address is its public one keeps "this server only", so nothing gets exposed by default.
+  const picked = useRef(false)
+  useEffect(() => {
+    if (!picked.current && addr.data?.lan && addr.data.lan !== addr.data.ipv4) setAccess('lan')
+  }, [addr.data])
   useEffect(() => {
     setDnsCheck(null)
     if (access !== 'public' || !/\./.test(domain)) return
@@ -124,11 +133,18 @@ function InstallDialog({ app, onClose, onSite }: { app: CatalogApp; onClose: () 
   }, [domain, access, host])
   useEffect(() => {
     const id = setTimeout(() => {
-      post<{ checks: Check[] }>(`/api/v1/hosts/${host}/store/check`, { app: app.id, name, values: vals }).then((r) => setChecks(r.checks)).catch(() => setChecks([]))
+      post<{ checks: Check[] }>(`/api/v1/hosts/${host}/store/check`, { app: app.id, name, values: vals }).then((r) => {
+        // a port already in use that the user did not pick: take the free one the server found
+        const swap = r.checks.find((c) => c.code === 'app.check_port' && c.params?.free && !typed.current.has(String(c.params.field)))
+        if (swap) setVals((v) => ({ ...v, [String(swap.params!.field)]: String(swap.params!.free) }))
+        else setChecks(r.checks)
+      }).catch(() => setChecks([]))
     }, 400)
     return () => clearTimeout(id)
   }, [vals, name, host, app.id])
   const blocked = checks.some((c) => c.block)
+  // passwords the panel made up because they were left empty: say where to find them
+  const genKeys = app.fields.filter((f) => f.type === 'password' && f.generate && !vals[f.key]).map((f) => pick(f.label))
   const site = done?.result?.site as { container: string; port: number } | undefined
   const port = web ? vals[web.field] : ''
   const openUrl = done && (access === 'public' && done.result?.site_created ? `https://${domain}` : access === 'lan' && addr.data?.lan ? `http://${addr.data.lan}:${port}` : '')
@@ -147,6 +163,12 @@ function InstallDialog({ app, onClose, onSite }: { app: CatalogApp; onClose: () 
           onClick={() => run('app.install', params, { host, onDone: (c) => setDone(c) })}>{access === 'public' ? t('store.install_and_site') : t('action.app.install')}</Button>
       </>}>
       <div className="space-y-3 px-4 py-3 text-[13.5px]">
+        {done && (app.first_login || genKeys.length > 0) && (
+          <Notice tone="acc">
+            {app.first_login && <div><b>{t('store.first_login')}</b>{pick(app.first_login)}</div>}
+            {genKeys.length > 0 && <div>{t('store.generated_where', { fields: genKeys.join(t('list.sep')) })}</div>}
+          </Notice>
+        )}
         <div className="flex flex-wrap gap-2 text-[12.5px] text-mute">
           <Verified v={app.verified} /><span>{app.arch.join(' / ')}</span>
           {app.website && <a className="text-acc hover:underline" href={app.website} target="_blank" rel="noreferrer">{t('store.website')}</a>}
@@ -157,12 +179,12 @@ function InstallDialog({ app, onClose, onSite }: { app: CatalogApp; onClose: () 
         <Field label={t('store.instance')} hint={t('store.instance_hint')}><Input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} /></Field>
         <div className="grid gap-2 sm:grid-cols-2">
           {app.fields.map((f) => (
-            <Field key={f.key} label={pick(f.label) + (f.required ? ' *' : '')} hint={f.hint ? pick(f.hint) : undefined}>
+            <Field key={f.key} label={pick(f.label) + (f.required ? ' *' : '')} hint={f.hint && f.key !== web?.field ? pick(f.hint) : undefined /* the web port's reach is picked below */}>
               {f.type === 'select' ? (
                 <Select value={vals[f.key]} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })}>{f.options!.map((o) => <option key={o}>{o}</option>)}</Select>
               ) : (
                 <Input type={f.type === 'password' ? 'password' : f.type === 'number' || f.type === 'port' ? 'number' : 'text'} autoComplete="off" value={vals[f.key]}
-                  placeholder={f.type === 'password' && f.generate ? t('store.generated') : ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} />
+                  placeholder={f.type === 'password' && f.generate ? t('store.generated') : ''} onChange={(e) => { typed.current.add(f.key); setVals({ ...vals, [f.key]: e.target.value }) }} />
               )}
             </Field>
           ))}
@@ -172,7 +194,7 @@ function InstallDialog({ app, onClose, onSite }: { app: CatalogApp; onClose: () 
             <div className="mb-1.5 font-semibold">{t('store.access')}</div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {(['local', 'lan', 'public'] as const).filter((m) => m !== 'public' || app.site?.service).map((m) => (
-                <button key={m} type="button" onClick={() => setAccess(m)} className={cx('rounded-[var(--radius-box)] border p-2.5 text-left', access === m ? 'border-acc bg-tint' : 'border-line hover:border-acc')}>
+                <button key={m} type="button" onClick={() => { picked.current = true; setAccess(m) }} className={cx('rounded-[var(--radius-box)] border p-2.5 text-left', access === m ? 'border-acc bg-tint' : 'border-line hover:border-acc')}>
                   <div className="font-semibold">{t('store.access_' + m)}</div>
                   <div className="num text-[11.5px] text-mute">{m === 'local' ? `127.0.0.1:${port}` : m === 'lan' ? `http://${addr.data?.lan ?? t('store.server_ip')}:${port}` : t('store.access_public_hint')}</div>
                 </button>

@@ -2,6 +2,11 @@ services:
   filebrowser:
     image: filebrowser/filebrowser:v2.32.0
     restart: unless-stopped
+    environment:
+      BERTH_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    # the database lives in the data folder, and the first start makes the admin with the
+    # generated password (the image's own first start would leave admin/admin)
+    entrypoint: ["/bin/sh", "-c", "[ -f /database/filebrowser.db ] || { /filebrowser -d /database/filebrowser.db config init -a 0.0.0.0 -p 80 -r /srv >/dev/null && /filebrowser -d /database/filebrowser.db users add admin \"$$BERTH_ADMIN_PASSWORD\" --perm.admin >/dev/null; } && exec /filebrowser -d /database/filebrowser.db"]
     volumes:
       - ${BERTH_DATA}/files:/srv
       - ${BERTH_DATA}/config:/config

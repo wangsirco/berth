@@ -66,8 +66,8 @@ export function SiteList({ host, sites }: { host: string; sites: Site[] }) {
         </div>
         <div className="col-start-2 min-w-0 text-[12.5px] lg:col-start-auto" onClick={(e) => e.stopPropagation()}>
           {jump ? <Link to={jump.to} className="flex min-w-0 items-center gap-1.5 hover:text-acc" title={t(jump.label)}>
-            <jump.Icon className="size-3.5 shrink-0 text-mute" aria-hidden /><span className="num truncate">{targetText(s)}</span></Link>
-            : <span className="num truncate text-mute">→ {targetText(s)}</span>}
+            <jump.Icon className="size-3.5 shrink-0 text-mute" aria-hidden /><span className="num truncate">{targetText(s, t)}</span></Link>
+            : <span className="num truncate text-mute">→ {targetText(s, t)}</span>}
         </div>
         <span className="hidden lg:inline-flex">{tunneled.has(s.id) ? <Pill tone="acc"><Waypoints className="mr-0.5 size-3" />{t('sitel.tunnel')}</Pill> : <Pill>{t('sitel.direct')}</Pill>}</span>
         <span className="hidden lg:inline-flex"><Pill tone={tls ? 'ok' : 'warn'}>{tls ? <Lock className="mr-0.5 size-3" /> : <LockOpen className="mr-0.5 size-3" />}{t('sites.tls_' + s.tls.mode)}</Pill></span>

@@ -23,10 +23,10 @@ TEXT = lambda key, default, cn, tw, en, req=True: {"key": key, "type": "string",
 
 APPS = []
 
-def app(id, name, summary, category, version, website, image_compose, *, mem, disk, fields, ports, health=None, site=None, arch=("arm64", "amd64")):
+def app(id, name, summary, category, version, website, image_compose, *, mem, disk, fields, ports, health=None, site=None, arch=("arm64", "amd64"), login=None):
     APPS.append(dict(id=id, name=name, summary=summary, category=category, version=version, website=website,
                      compose=image_compose, mem_mb=mem, disk_mb=disk, fields=fields, ports=ports,
-                     health=health, site=site, arch=list(arch)))
+                     health=health, site=site, arch=list(arch), login=login))
 
 def web(svc, port):  # health + site on the same web port
     return dict(health={"service": svc, "port": port, "path": "/"}, site={"service": svc, "port": port})
@@ -208,6 +208,7 @@ app("portainer", L("Portainer", "Portainer", "Portainer"),
       - ${BERTH_DATA}/data:/data
     ports: ["127.0.0.1:${HTTP_PORT}:9000"]
 """, mem=96, disk=100, fields=[PORT("HTTP_PORT", 9000)],
+    login=L("装好后 5 分钟内打开它并创建管理员；超时它会锁住，到容器页重启一下即可", "裝好後 5 分鐘內打開它並建立管理員；逾時它會鎖住，到容器頁重新啟動即可", "Open it within 5 minutes to create the admin; after that it locks itself, restart it from Containers"),
     ports=[{"name": "web", "port": 9000, "field": "HTTP_PORT", "http": True}], **web("portainer", 9000))
 
 # ---------------------------------------------------------------- files
@@ -217,12 +218,18 @@ app("filebrowser", L("File Browser", "File Browser", "File Browser"),
   filebrowser:
     image: filebrowser/filebrowser:v2.32.0
     restart: unless-stopped
+    environment:
+      BERTH_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    # the database lives in the data folder, and the first start makes the admin with the
+    # generated password (the image's own first start would leave admin/admin)
+    entrypoint: ["/bin/sh", "-c", "[ -f /database/filebrowser.db ] || { /filebrowser -d /database/filebrowser.db config init -a 0.0.0.0 -p 80 -r /srv >/dev/null && /filebrowser -d /database/filebrowser.db users add admin \\"$$BERTH_ADMIN_PASSWORD\\" --perm.admin >/dev/null; } && exec /filebrowser -d /database/filebrowser.db"]
     volumes:
       - ${BERTH_DATA}/files:/srv
       - ${BERTH_DATA}/config:/config
       - ${BERTH_DATA}/database:/database
     ports: ["127.0.0.1:${HTTP_PORT}:80"]
-""", mem=48, disk=50, fields=[PORT("HTTP_PORT", 8184)],
+""", mem=48, disk=50, fields=[PASS(), PORT("HTTP_PORT", 8184)],
+    login=L("用户名 admin，密码是管理员密码", "使用者名稱 admin，密碼是管理員密碼", "User admin, with the admin password"),
     ports=[{"name": "web", "port": 80, "field": "HTTP_PORT", "http": True}], **web("filebrowser", 80))
 
 app("syncthing", L("Syncthing", "Syncthing", "Syncthing"),
@@ -662,6 +669,7 @@ app("qbittorrent", L("qBittorrent", "qBittorrent", "qBittorrent"),
       - "${PEER_PORT}:6881/udp"
 """, mem=256, disk=200,
     fields=[PORT("HTTP_PORT", 8193), PUBPORT("PEER_PORT", 6881, "BT 端口", "BT 連接埠", "Peer port")],
+    login=L("用户名 admin；第一次的临时密码写在容器日志里（容器 → 这个应用 → 日志），登录后在设置里改成自己的密码", "使用者名稱 admin；第一次的臨時密碼寫在容器日誌裡（容器 → 這個應用 → 日誌），登入後在設定裡改成自己的密碼", "User admin; the first temporary password is in the container log (Containers → this app → Logs). Set your own in its settings"),
     ports=[{"name": "web", "port": 8080, "field": "HTTP_PORT", "http": True}, {"name": "peer", "port": 6881, "field": "PEER_PORT"}], **web("qbittorrent", 8080))
 
 app("transmission", L("Transmission", "Transmission", "Transmission"),
@@ -702,6 +710,7 @@ app("adguard-home", L("AdGuard Home", "AdGuard Home", "AdGuard Home"),
       - "${DNS_PORT}:53/udp"
 """, mem=96, disk=200,
     fields=[PORT("HTTP_PORT", 3006), PUBPORT("DNS_PORT", 53, "DNS 端口", "DNS 連接埠", "DNS port")],
+    login=L("第一次打开是设置向导：向导里的「网页管理界面」端口保持 3000，否则装好后就打不开了", "第一次打開是設定精靈：精靈裡的「網頁管理介面」連接埠保持 3000，否則裝好後就打不開了", "The first visit is a setup wizard: keep the web interface port at 3000, or it can no longer be opened"),
     ports=[{"name": "web", "port": 3000, "field": "HTTP_PORT", "http": True}, {"name": "dns", "port": 53, "field": "DNS_PORT"}], **web("adguard", 3000))
 
 app("wg-easy", L("WireGuard Easy", "WireGuard Easy", "WireGuard Easy"),
@@ -712,9 +721,11 @@ app("wg-easy", L("WireGuard Easy", "WireGuard Easy", "WireGuard Easy"),
     restart: unless-stopped
     environment:
       WG_HOST: ${WG_HOST}
-      PASSWORD_HASH: ""
       PORT: "51821"
       WG_PORT: "${WG_PORT}"
+      BERTH_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    # the web UI asks for the admin password (an empty hash would leave it open to anyone who reaches it)
+    entrypoint: ["/bin/sh", "-c", "export PASSWORD_HASH=\\"$$(wgpw \\"$$BERTH_ADMIN_PASSWORD\\" | cut -d\\"'\\" -f2)\\" && exec docker-entrypoint.sh /usr/bin/dumb-init node server.js"]
     volumes:
       - ${BERTH_DATA}/data:/etc/wireguard
     ports:
@@ -725,7 +736,8 @@ app("wg-easy", L("WireGuard Easy", "WireGuard Easy", "WireGuard Easy"),
       net.ipv4.ip_forward: "1"
       net.ipv4.conf.all.src_valid_mark: "1"
 """, mem=64, disk=50,
-    fields=[TEXT("WG_HOST", "", "公网地址或域名", "公網位址或網域", "Public address or domain"), PUBPORT("WG_PORT", 51820, "VPN 端口（UDP）", "VPN 連接埠（UDP）", "VPN port (UDP)"), PORT("HTTP_PORT", 51821)],
+    fields=[TEXT("WG_HOST", "", "公网地址或域名", "公網位址或網域", "Public address or domain"), PUBPORT("WG_PORT", 51820, "VPN 端口（UDP）", "VPN 連接埠（UDP）", "VPN port (UDP)"), PASS(), PORT("HTTP_PORT", 51821)],
+    login=L("网页管理端用管理员密码登录", "網頁管理端用管理員密碼登入", "Sign in to the web UI with the admin password"),
     ports=[{"name": "web", "port": 51821, "field": "HTTP_PORT", "http": True}, {"name": "vpn", "port": 51820, "field": "WG_PORT", "proto": "udp"}], **web("wg-easy", 51821))
 
 app("rustdesk-server", L("RustDesk 中继", "RustDesk 中繼", "RustDesk relay"),
@@ -1111,6 +1123,8 @@ def main():
             meta["health"] = a["health"]
         if a["site"]:
             meta["site"] = a["site"]
+        if a["login"]:
+            meta["first_login"] = a["login"]
         if a["id"] in OWNERS:
             meta["data_owner"] = OWNERS[a["id"]]
         body = dump_yaml(meta)

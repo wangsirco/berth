@@ -189,6 +189,8 @@ func (a *App) startJob(j cronJob, trigger string) int64 {
 		r, _ := a.alertRule("job_failed")
 		subj := strconv.FormatInt(j.ID, 10)
 		if status == "failed" {
+			// failing again while the alert is still open: count it (no second message)
+			a.db.Exec(`UPDATE alert_events SET count=count+1, last_at=? WHERE key=? AND state='firing'`, time.Now().Unix(), r.Key+":"+subj)
 			a.fire(r, subj, j.Host, map[string]any{"name": j.Name, "code": code, "output": truncate(lastLines(out, 5), 400)})
 		} else if status == "ok" {
 			a.resolve(r.Key, subj)

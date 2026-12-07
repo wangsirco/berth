@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -306,9 +307,12 @@ func init() {
 			if err != nil {
 				return change.Plan{}, err
 			}
+			if systemDB(d.Engine, p.Name) {
+				return change.Plan{}, errs.New(409, "db.system_db", "name", p.Name)
+			}
 			plan := change.Plan{Summary: "plan.db.drop", SummaryP: map[string]any{"name": p.Name, "instance": d.Name}, Risk: change.RiskDestructive,
 				Commands: []string{"DROP DATABASE " + p.Name}, Affected: []change.Object{{Type: "database", ID: p.Name, Name: p.Name, Host: env.Host}}}
-			if d.Container != "" && d.Engine != "redis" {
+			if keepsDropCopy(d) {
 				plan.Commands = append([]string{"# " + dropDumpPath(d, p.Name, "<time>")}, plan.Commands...)
 			}
 			return plan, nil
@@ -322,15 +326,12 @@ func init() {
 				return nil, nil, err
 			}
 			res := map[string]any{}
-			if d.Container != "" && d.Engine != "redis" { // a copy first: dropping is otherwise final
-				t, err := a.dbTarget(env.Ctx, d, p.Name)
-				if err != nil {
-					return nil, nil, err
-				}
+			if systemDB(d.Engine, p.Name) {
+				return nil, nil, errs.New(409, "db.system_db", "name", p.Name)
+			}
+			if keepsDropCopy(d) { // a copy first: dropping is otherwise final
 				path := dropDumpPath(d, p.Name, time.Now().Format("20060102-150405"))
-				var out map[string]any
-				if err := a.call(env.Ctx, env.Host, "POST", "/v1/db/dump", map[string]any{"engine": t.Engine, "addr": t.Addr, "user": t.User, "password": t.Password,
-					"database": p.Name, "container": d.Container, "path": path}, &out); err != nil {
+				if err := a.dumpDB(env, d, p.Name, path); err != nil {
 					return nil, nil, err
 				}
 				env.Log("saved a copy to %s", path)
@@ -465,6 +466,23 @@ func init() {
 			return res, undo, nil
 		},
 	})
+}
+
+// keepsDropCopy: a database the panel can dump (in a container or installed on the system)
+// is saved before it is dropped.
+func keepsDropCopy(d dbInstance) bool {
+	return (d.Container != "" || d.Native != "") && d.Engine != "redis" && d.Engine != "sqlite"
+}
+
+// systemDB: the server's own databases; dropping or overwriting one breaks the server itself.
+func systemDB(engine, name string) bool {
+	switch engine {
+	case "mysql", "mariadb":
+		return slices.Contains([]string{"mysql", "information_schema", "performance_schema", "sys"}, strings.ToLower(name))
+	case "postgres":
+		return slices.Contains([]string{"postgres", "template0", "template1"}, name)
+	}
+	return false
 }
 
 func dropDumpPath(d dbInstance, name, ts string) string {

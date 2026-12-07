@@ -98,7 +98,7 @@ func (a *App) fwPlan(env change.Env, rules []fwRule, summary string, sp map[stri
 		return change.Plan{}, err
 	}
 	plan := change.Plan{Summary: summary, SummaryP: sp, Risk: change.RiskHigh, Undoable: true,
-		Files: []change.FileDiff{{Path: "nft: table inet berth", Before: cur.State.Table + "\n", After: p.Script}}}
+		Files: []change.FileDiff{{Path: "nft: table inet berth", Before: nftComparable(withoutElements(cur.State.Table)), After: nftComparable(p.Script)}}}
 	for _, x := range p.AddPorts {
 		plan.Commands = append(plan.Commands, "firewall-cmd --add-port="+x)
 	}
@@ -380,6 +380,8 @@ func (a *App) fwMarkConfirmed(host string) {
 	b, _ := json.Marshal(a.fwRules(host))
 	a.setSetting("firewall.confirmed."+host, string(b))
 	a.setSetting("firewall.dirty."+host, "")
+	// the waiting edits are now in force: a later rollback must not count them as undone
+	a.db.Exec(`UPDATE changes SET result=json_set(result, '$.pending', json('false')) WHERE host=? AND kind LIKE 'firewall.rule.%' AND json_extract(result, '$.pending')=1`, host)
 }
 
 // fwReconcile: when unconfirmed edits exist but the agent no longer waits for a
@@ -404,23 +406,63 @@ func (a *App) fwReconcileLocked(ctx context.Context, host string) {
 	json.Unmarshal([]byte(a.setting("firewall.confirmed."+host)), &rules)
 	a.fwRestoreRows(host, rules)
 	a.setSetting("firewall.dirty."+host, "")
+	// the edits that were never confirmed did not stay: show them as undone in the history
+	a.db.Exec(`UPDATE changes SET status='reverted', result=json_set(result, '$.pending', json('false')) WHERE host=? AND status='done' AND kind LIKE 'firewall.rule.%' AND json_extract(result, '$.pending')=1`, host)
 	a.hub.publish(event{Type: "firewall.pending", Data: map[string]any{"host": host, "rollback_at": 0, "rolled_back": true}})
 }
 
-func describeRule(r fwRule) string {
-	src := r.Source
-	switch r.Source {
-	case "ip", "cidr":
-		src = r.Value
-	case "country":
-		src = "country " + r.Value
+// describeRule says what a rule does, in each language (the plan summary shows the reader's).
+func describeRule(r fwRule) map[string]string {
+	out := map[string]string{}
+	for _, l := range []string{"zh-CN", "zh-TW", "en"} {
+		src := T(l, "fw.src_"+r.Source, map[string]any{"value": r.Value})
+		if r.Except {
+			src = T(l, "fw.src_except", map[string]any{"src": src})
+		}
+		ports := r.Ports
+		if ports == "" {
+			ports = T(l, "fw.all_ports", nil)
+		}
+		proto := strings.ToUpper(r.Proto)
+		if r.Proto == "any" || r.Proto == "" {
+			proto = T(l, "fw.all_proto", nil)
+		}
+		out[l] = T(l, "fw.describe."+r.Action, map[string]any{"proto": proto, "ports": ports, "src": src})
 	}
-	if r.Except {
-		src = "not " + src
+	return out
+}
+
+// withoutElements drops the contents of address sets (ban and reputation lists, thousands of
+// lines) from a listed nft table, so the preview compares only the rules.
+func withoutElements(table string) string {
+	var b strings.Builder
+	skipping := false
+	for _, l := range strings.Split(table, "\n") {
+		if !skipping && strings.Contains(l, "elements = {") {
+			skipping = !strings.Contains(l, "}")
+			continue
+		}
+		if skipping {
+			skipping = !strings.Contains(l, "}")
+			continue
+		}
+		b.WriteString(l)
+		b.WriteString("\n")
 	}
-	ports := r.Ports
-	if ports == "" {
-		ports = "*"
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// nftComparable evens out how nft prints a table versus how Berth writes it (blank lines,
+// spaces after commas and around |, "filter - 10" for -10, the default burst), so the
+// preview shows only real differences.
+func nftComparable(s string) string {
+	r := strings.NewReplacer(", ", ",", " | ", "|", "priority filter - 10", "priority -10", " burst 5 packets", "")
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		out = append(out, r.Replace(l))
 	}
-	return r.Action + " " + r.Proto + "/" + ports + " from " + src
+	return strings.Join(out, "\n") + "\n"
 }

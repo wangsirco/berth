@@ -17,7 +17,7 @@ import { RiskBadge } from './RiskBadge'
 // before it becomes a user.create change); it must accept ?plan=1 like the generic one.
 // typeToConfirm: make the person type this word even when the change is not destructive (root plugins, restoring the panel)
 // confirmed: the page asked the person already (its own dialog), so no preview on top
-type RunOpts = { confirmed?: boolean; host?: string; onDone?: (c: Change) => void; onStart?: (c: Change) => void /* accepted: running or done (the form that asked can close) */; confirmName?: string; typeToConfirm?: string; url?: string }
+type RunOpts = { confirmed?: boolean; host?: string; onDone?: (c: Change) => void /* only when it finished: a failed change shows its reason and calls nothing */; onStart?: (c: Change) => void /* accepted: running or done (the form that asked can close) */; confirmName?: string; typeToConfirm?: string; url?: string }
 type State = { kind: string; params: unknown; opts: RunOpts; plan?: Change; error?: string; detail?: string; busy: boolean; result?: Change; seq: number; show: boolean }
 type Toast = { key: number; text: string; change?: Change; undone?: boolean; bad?: boolean }
 
@@ -92,7 +92,7 @@ export function ChangeProvider({ host: defaultHost = 'local', auto = false, chil
             await new Promise((r) => setTimeout(r, 2000))
             const cur = await get<Change>(`/api/v1/hosts/${encodeURIComponent(peerHost)}/changes/${c.id}`).catch(() => null)
             if (cur && cur.status !== 'running') {
-              s.opts.onDone?.({ ...cur, host: peerHost })
+              if (cur.status === 'done') s.opts.onDone?.({ ...cur, host: peerHost })
               toast({ text: cur.status === 'done' ? t('change.done_toast', { what: label }) : failedText(cur, label), bad: cur.status !== 'done', change: cur.status === 'done' ? { ...cur, host: peerHost } : undefined })
               return
             }
@@ -100,7 +100,9 @@ export function ChangeProvider({ host: defaultHost = 'local', auto = false, chil
         })()
       } else if (c.status === 'running') {
         waiting.current.set(c.id, (done) => {
-          s.opts.onDone?.(done)
+          // only a finished change counts as done: callers close dialogs and go on from here,
+          // a failed one leaves everything where it was (its reason is in the toast)
+          if (done.status === 'done') s.opts.onDone?.(done)
           if (quiet && done.status === 'done') toast({ text: t('change.done_toast', { what: label }), change: done })
           if (done.status === 'failed') toast({ text: failedText(done, label), bad: true })
         })
@@ -108,6 +110,9 @@ export function ChangeProvider({ host: defaultHost = 'local', auto = false, chil
         setSt((cur) => (mine(cur) ? null : cur))
       } else if (c.status === 'pending_approval') {
         setSt((cur) => (mine(cur) ? { ...s, busy: false, result: c, show: true } : cur))
+      } else if (c.status === 'failed') {
+        setSt((cur) => (mine(cur) ? null : cur))
+        toast({ text: failedText(c, label), bad: true })
       } else {
         s.opts.onDone?.(c)
         setSt((cur) => (mine(cur) ? null : cur))

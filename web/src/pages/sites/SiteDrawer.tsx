@@ -48,7 +48,7 @@ export function SiteDrawer({ id, onClose, onChanged }: { id: number; onClose: ()
         {s.options.note && kv(t('sites.note'), s.options.note)}
         {kv(t('sites.domains'), <div className="space-y-0.5">{s.domains.map((x) => <div key={x}><a className="text-acc hover:underline" href={(s.tls.mode === 'off' ? 'http://' : 'https://') + x.replace('*.', 'www.')} target="_blank" rel="noreferrer">{x}</a></div>)}</div>)}
         {kv(t('sites.status'), s.enabled ? <Pill tone="ok">{t('sites.enabled')}</Pill> : <Pill>{t('sites.disabled')}</Pill>)}
-        {kv(t('sites.target'), <span className="num">{t('sites.target_' + s.target.type)} · {targetText(s)}{s.target.scheme ? ` (${s.target.scheme})` : ''}</span>)}
+        {kv(t('sites.target'), <span className="num">{t('sites.target_' + s.target.type)}{s.target.type !== 'static' && ' · ' + targetText(s, t)}{s.target.scheme ? ` (${s.target.scheme})` : ''}</span>)}
         {kv(t('sites.tls'), t('sites.tls_' + s.tls.mode) + (s.tls.dns ? ` · ${s.tls.dns}` : '') + (s.tls.cert_id ? ` · #${s.tls.cert_id}` : ''))}
         {kv(t('sites.options'), <div className="flex flex-wrap gap-1">
           {!s.options.no_https_redirect && s.tls.mode !== 'off' && <Pill>HTTP→HTTPS</Pill>}

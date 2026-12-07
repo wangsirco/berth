@@ -17,3 +17,4 @@ fields:
   - {"key": "DNS_PORT", "type": "port", "default": "53", "required": true, "label": {"zh-CN": "DNS 端口", "zh-TW": "DNS 連接埠", "en": "DNS port"}}
 health: {"service": "adguard", "port": 3000, "path": "/"}
 site: {"service": "adguard", "port": 3000}
+first_login: {"zh-CN": "第一次打开是设置向导：向导里的「网页管理界面」端口保持 3000，否则装好后就打不开了", "zh-TW": "第一次打開是設定精靈：精靈裡的「網頁管理介面」連接埠保持 3000，否則裝好後就打不開了", "en": "The first visit is a setup wizard: keep the web interface port at 3000, or it can no longer be opened"}

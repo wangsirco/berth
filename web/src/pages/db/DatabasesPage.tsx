@@ -144,6 +144,8 @@ function DbList({ d, all }: { d: Instance; all: Instance[] }) {
   const { host } = useHost()
   const m = useMeta(d, 'databases')
   const [name, setName] = useState('')
+  const [withUser, setWithUser] = useState(d.engine !== 'redis') // a database usually comes with its own user, as in other panels
+  const [shown, setShown] = useState<{ user: string; password: string } | null>(null)
   const [imp, setImp] = useState('')
   const [impPath, setImpPath] = useState('')
   const [exported, setExported] = useState('')
@@ -152,17 +154,21 @@ function DbList({ d, all }: { d: Instance; all: Instance[] }) {
   return (
     <div className="space-y-2 p-4">
       {m.err && <Notice tone="bad">{m.err}</Notice>}
-      {m.res?.rows.map((r) => (
-        <div key={String(r[0])} className="flex items-center gap-2 border-b border-line py-1 text-[13px]">
-          <span className="num flex-1">{String(r[0])}</span><span className="num text-mute">{bytes(Number(r[1] ?? 0))}</span>
+      {/* the user's own databases first; the server's system databases after them, export only */}
+      {[...(m.res?.rows ?? [])].sort((a, b) => Number(systemDb(d.engine, String(a[0]))) - Number(systemDb(d.engine, String(b[0])))).map((r) => {
+        const sys = systemDb(d.engine, String(r[0]))
+        return (
+        <div key={String(r[0])} className={cx('flex items-center gap-2 border-b border-line py-1 text-[13px]', sys && 'text-mute')}>
+          <span className="num flex-1">{String(r[0])}{sys && <Pill className="ml-2">{t('db.system_tag')}</Pill>}</span><span className="num text-mute">{bytes(Number(r[1] ?? 0))}</span>
           {(d.container || d.native) && d.engine !== 'redis' && <>
-            <Button size="sm" variant="ghost" onClick={() => setCopy(String(r[0]))}>{t('dbn.copy')}</Button>
-            <Button size="sm" variant="ghost" onClick={() => setImp(String(r[0]))}>{t('db.import')}</Button>
+            {!sys && <Button size="sm" variant="ghost" onClick={() => setCopy(String(r[0]))}>{t('dbn.copy')}</Button>}
+            {!sys && <Button size="sm" variant="ghost" onClick={() => setImp(String(r[0]))}>{t('db.import')}</Button>}
             <Button size="sm" variant="ghost" onClick={() => run('db.export', { instance: d.id, database: String(r[0]) }, { host, onDone: (c) => setExported((c.result as { path?: string })?.path ?? '') })}>{t('db.export')}</Button>
           </>}
-          <Button size="sm" variant="ghost" onClick={() => run('db.drop', { instance: d.id, name: String(r[0]) }, { host, confirmName: String(r[0]) })}>{t('common.delete')}</Button>
+          {!sys && <Button size="sm" variant="ghost" onClick={() => run('db.drop', { instance: d.id, name: String(r[0]) }, { host, confirmName: String(r[0]) })}>{t('common.delete')}</Button>}
         </div>
-      ))}
+        )
+      })}
       {copy && <CopyDbDialog d={d} db={copy} all={all} onClose={() => setCopy('')} />}
       {exported && <Notice><span className="num break-all">{exported}</span> <a className="text-acc hover:underline" href={`/api/v1/hosts/${host}/files/download?path=${encodeURIComponent(exported)}`}>{t('db.download')}</a></Notice>}
       {imp && <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-box)] border border-line p-2 text-[13px]">
@@ -172,10 +178,22 @@ function DbList({ d, all }: { d: Instance; all: Instance[] }) {
         <Button size="sm" onClick={() => setImp('')}>{t('common.cancel')}</Button>
         <p className="w-full text-[12px] text-mute">{t('db.import_hint')}</p>
       </div>}
-      <div className="flex gap-2 pt-2">
+      <div className="flex flex-wrap items-center gap-2 pt-2">
         <Input className="w-56" value={name} onChange={(e) => setName(e.target.value)} placeholder="app_db" aria-label={t('db.name')} />
-        <Button onClick={() => run('db.create', { instance: d.id, name }, { host })} disabled={!name}>{t('action.db.create')}</Button>
+        {d.engine !== 'redis' && <label className="flex items-center gap-1.5 text-[12.5px] text-mute"><input type="checkbox" checked={withUser} onChange={(e) => setWithUser(e.target.checked)} />{t('db.with_user')}</label>}
+        <Button onClick={() => {
+          const db = name
+          run('db.create', { instance: d.id, name: db }, {
+            host, onDone: () => {
+              setName('')
+              if (!withUser) return
+              const pw = genPassword()
+              run('db.user.create', { instance: d.id, user: db, name: db, password: pw }, { host, onDone: () => setShown({ user: db, password: pw }) })
+            },
+          })
+        }} disabled={!name}>{t('action.db.create')}</Button>
       </div>
+      {shown && <Notice>{t('db.password_shown', { user: shown.user })} <span className="num select-all font-semibold">{shown.password}</span></Notice>}
     </div>
   )
 }
@@ -288,4 +306,11 @@ function RedisView({ d }: { d: Instance }) {
       {out !== null && <pre className="num max-h-[60vh] overflow-auto rounded-[var(--radius-box)] border border-line bg-soft p-3 text-[12px]">{typeof out === 'string' ? out : JSON.stringify(out, null, 2)}</pre>}
     </div>
   )
+}
+
+// the server's own databases (same list as the panel refuses to drop or overwrite)
+function systemDb(engine: string, name: string) {
+  if (engine === 'mysql' || engine === 'mariadb') return ['mysql', 'information_schema', 'performance_schema', 'sys'].includes(name.toLowerCase())
+  if (engine === 'postgres') return ['postgres', 'template0', 'template1'].includes(name)
+  return false
 }

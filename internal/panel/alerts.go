@@ -247,7 +247,9 @@ func (a *App) alertState() *alertState {
 	return v.(*alertState)
 }
 
-// expectStopped: a person stopped these; do not alert for a while.
+// expectStopped: these were stopped on purpose (by a person, or by Berth itself, e.g. Xray
+// with no nodes); no alert until they are started again. Kept in the database too, so a panel
+// restart or update does not forget it and alert about a stop it made itself.
 func (a *App) expectStopped(host string, names ...string) {
 	st := a.alertState()
 	st.mu.Lock()
@@ -255,7 +257,13 @@ func (a *App) expectStopped(host string, names ...string) {
 		st.expected[host+"/"+n] = time.Now().Add(365 * 24 * time.Hour) // until someone starts it again
 	}
 	st.mu.Unlock()
+	for _, n := range names {
+		a.setSetting(stoppedKey(host, n), "1")
+		a.resolve("container_down", host+"/"+n)
+	}
 }
+
+func stoppedKey(host, name string) string { return "alerts.stopped." + host + "/" + name }
 
 func (a *App) expectRunning(host string, names ...string) {
 	st := a.alertState()
@@ -264,6 +272,11 @@ func (a *App) expectRunning(host string, names ...string) {
 		delete(st.expected, host+"/"+n)
 	}
 	st.mu.Unlock()
+	for _, n := range names {
+		if a.setting(stoppedKey(host, n)) != "" {
+			a.setSetting(stoppedKey(host, n), "")
+		}
+	}
 }
 
 const alertEvery = 15 * time.Second
@@ -441,7 +454,7 @@ func (a *App) evaluateContainers(ctx context.Context, host string, rules map[str
 		}
 		if running || expected || paused {
 			st.held("down:"+key, false, 0)
-			if running {
+			if running || expected {
 				a.resolve(down.Key, key)
 			}
 		} else if st.held("down:"+key, true, 0) {
@@ -520,12 +533,36 @@ func (a *App) eventText(ev alertEvent, locale string) (string, string) {
 func (a *App) readableAlertParams(host, locale string, p map[string]any) map[string]any {
 	obj, _ := p["object"].(string)
 	why, _ := p["why"].(string)
-	if !strings.Contains(obj, ":") && (why == "" || why == "quiet") {
+	stored, _ := p["error"].(string)
+	kind, _ := p["kind"].(string)
+	method, _ := p["method"].(string)
+	coded := strings.HasPrefix(stored, `{"code"`)
+	if !strings.Contains(obj, ":") && (why == "" || why == "quiet") && !coded && kind == "" && method == "" {
 		return p
 	}
 	out := make(map[string]any, len(p))
 	for k, v := range p {
 		out[k] = v
+	}
+	if coded {
+		// errors are stored as {"code","params"}; show them as a sentence
+		var e struct {
+			Code   string         `json:"code"`
+			Params map[string]any `json:"params"`
+		}
+		if json.Unmarshal([]byte(stored), &e) == nil && e.Code != "" {
+			out["error"] = T(locale, e.Code, e.Params)
+		}
+	}
+	if method != "" { // how someone signed in: password, passkey, Telegram…
+		if w := T(locale, "login.method."+method, nil); w != "login.method."+method {
+			out["method"] = w
+		}
+	}
+	if kind != "" {
+		if w := T(locale, "alert.run_kind."+kind, nil); w != "alert.run_kind."+kind {
+			out["kind"] = w
+		}
 	}
 	if strings.Contains(obj, ":") {
 		h := host
@@ -835,19 +872,19 @@ func validChannel(c notify.Config) error {
 		}
 	case "wecom":
 		if !strings.HasPrefix(c.URL, "https://qyapi.weixin.qq.com/") {
-			return errs.New(400, "notify.bad_channel")
+			return errs.New(400, "notify.bad_url")
 		}
 	case "dingtalk":
 		if !strings.HasPrefix(c.URL, "https://oapi.dingtalk.com/robot/send?") {
-			return errs.New(400, "notify.bad_channel")
+			return errs.New(400, "notify.bad_url")
 		}
 	case "feishu":
 		if !strings.HasPrefix(c.URL, "https://open.feishu.cn/") && !strings.HasPrefix(c.URL, "https://open.larksuite.com/") {
-			return errs.New(400, "notify.bad_channel")
+			return errs.New(400, "notify.bad_url")
 		}
 	case "bark", "ntfy", "webhook":
 		if !strings.HasPrefix(c.URL, "https://") && !strings.HasPrefix(c.URL, "http://") {
-			return errs.New(400, "notify.bad_channel")
+			return errs.New(400, "notify.bad_url")
 		}
 	case "gotify":
 		if (!strings.HasPrefix(c.URL, "https://") && !strings.HasPrefix(c.URL, "http://")) || c.Token == "" {
@@ -855,7 +892,7 @@ func validChannel(c notify.Config) error {
 		}
 	case "discord":
 		if !strings.HasPrefix(c.URL, "https://discord.com/api/webhooks/") && !strings.HasPrefix(c.URL, "https://discordapp.com/api/webhooks/") {
-			return errs.New(400, "notify.bad_channel")
+			return errs.New(400, "notify.bad_url")
 		}
 	default:
 		return errs.New(400, "notify.bad_channel")
@@ -1145,6 +1182,9 @@ func (a *App) alertAfterChange(c *change.Change) {
 
 // stoppedOnPurpose survives panel restarts: the last start/stop change for the container.
 func (a *App) stoppedOnPurpose(host, name string) bool {
+	if a.setting(stoppedKey(host, name)) == "1" {
+		return true
+	}
 	var kind string
 	err := a.db.QueryRow(`SELECT kind FROM changes WHERE host=? AND status='done' AND kind IN ('container.stop','container.start','container.restart')
 		AND json_extract(params,'$.name')=? ORDER BY ts DESC LIMIT 1`, host, name).Scan(&kind)

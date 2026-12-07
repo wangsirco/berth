@@ -18,7 +18,7 @@ import { NameBanners } from '@/components/access/MainName'
 import { FirewallPending } from './FirewallPending'
 import { TaskDrawer } from './TaskDrawer'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
-import { Sidebar } from './Sidebar'
+import { hostLabel, Sidebar } from './Sidebar'
 import { SideFrame } from './SideFrame'
 import { onRequest as onTerminalRequest } from '@/pages/terminal/store'
 import { PageTitle } from './PageTitle'
@@ -65,7 +65,7 @@ export function Shell() {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 border-b border-line bg-soft px-3 py-2 lg:hidden">
               <button onClick={() => setMenu(true)} aria-label={t('shell.menu')} className="rounded-[9px] p-1.5 hover:bg-canvas"><MenuIcon className="size-5" /></button>
-              <span className="font-semibold">{host}</span>
+              <span className="font-semibold">{hostLabel(host, t)}</span>
             </div>
             <main className="mx-auto w-full max-w-[1280px] px-3 py-4 sm:px-8 sm:py-6">{host !== 'local' && !hosts.data?.items.some((h) => h.name === host)
               ? hosts.data && <Empty title={t('shell.no_host', { host })} action={<Button onClick={() => nav('/local/overview')}>{t('shell.to_local')}</Button>} />

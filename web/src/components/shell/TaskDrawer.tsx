@@ -58,7 +58,7 @@ export function TaskDrawer({ open, onOpenChange, focus }: { open: boolean; onOpe
               <Row key={x.id} onClick={() => setSel(x.id)} className={cx(sel === x.id && 'bg-tint')}>
                 <Dot state={dot(x.status)} />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13.5px] font-semibold">{t('kind.' + x.kind)}</div>
+                  <div className="truncate text-[13.5px] font-semibold">{t('kind.' + x.kind)}{x.object && <span className="font-normal text-mute"> · {x.object}</span>}</div>
                   <div className="text-[12px] text-mute">
                     {x.status === 'waiting' && x.wait_reason ? t(x.wait_reason, x.wait_params) : t('tasks.status.' + x.status)}
                     {' · '}{x.created_by}

@@ -17,6 +17,7 @@ interface Protect {
   uptime: { id: number; name: string; up?: boolean }[]
   sites: { id: number; domain: string; preset?: string }[]
   hint?: string
+  lan?: string[]
 }
 
 // ObjectProtect: the same four things on every object's page — is it backed up, is it
@@ -62,7 +63,10 @@ export function ObjectProtect({ host, type, id, name }: { host: string; type: 's
         p.sites.length ? p.sites.map((s) => <span key={s.id} className="mr-1.5">{s.domain}{s.preset ? ' · ' + t('secu.preset_' + s.preset) : ' · ' + t('prot.no_preset')}</span>) : t('prot.security_na'),
         p.sites[0] && <Link to={hostPath(host, 'sites/s/' + p.sites[0].id + '?sec=protect')}><Button size="sm">{t('prot.security_set')}</Button></Link>)}
       {card(Globe, t('prot.reach'),
-        p.sites.length ? p.sites.map((s) => <Link key={s.id} className="mr-1.5 text-acc hover:underline" to={hostPath(host, 'sites/s/' + s.id + '?sec=access')}>{s.domain}</Link>) : t('prot.no_site'),
+        p.sites.length || p.lan?.length ? <>
+          {p.sites.map((s) => <Link key={s.id} className="mr-1.5 text-acc hover:underline" to={hostPath(host, 'sites/s/' + s.id + '?sec=access')}>{s.domain}</Link>)}
+          {p.lan?.map((u) => <a key={u} className="num mr-1.5 text-acc hover:underline" href={u} target="_blank" rel="noreferrer">{u.replace(/^http:\/\//, '')}</a>)}
+        </> : t('prot.no_site'),
         null)}
       {target && <TargetDialog onClose={() => setTarget(false)} onDone={() => { setTarget(false); void targets.reload().then(() => setJob(true)) }} />}
       {job && <JobDialog targets={(targets.data?.targets ?? []) as never} prefill={{ name, sources: [p.source!] as never }} onClose={() => setJob(false)} onDone={() => { setJob(false); void d.reload() }} />}

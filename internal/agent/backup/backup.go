@@ -109,16 +109,52 @@ func restic(ctx context.Context, r Repo, line func(string), args ...string) (str
 	pw.Close()
 	<-done
 	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if i := strings.LastIndex(msg, "\n"); i >= 0 && len(msg)-i < 400 {
-			msg = msg[i+1:]
-		}
+		msg := lastError(stderr.String())
 		if len(msg) > 400 {
 			msg = msg[len(msg)-400:]
 		}
 		return out.String(), errs.New(500, "backup.restic_failed", "detail", msg)
 	}
 	return out.String(), nil
+}
+
+// lastError picks the line worth showing from restic's error output. Its last line is often
+// just "Fatal: There were N errors"; the real cause is an earlier line that mentions the error.
+func lastError(stderr string) string {
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	last := strings.TrimSpace(lines[len(lines)-1])
+	if strings.Contains(last, "There were") {
+		for i := len(lines) - 2; i >= 0; i-- {
+			if l := strings.TrimSpace(lines[i]); strings.Contains(strings.ToLower(l), "error") {
+				return l + " (" + last + ")"
+			}
+		}
+	}
+	return last
+}
+
+var (
+	xattrMu      sync.Mutex
+	xattrChecked bool
+	xattrOK      bool
+)
+
+// skipSELinux keeps restores from trying to copy SELinux labels: the target's own label can't
+// be removed, and restic would count that as a failed restore even though every file came
+// back. The labels are set again by the system's policy anyway. Older restic lacks the flag.
+func skipSELinux(ctx context.Context) []string {
+	xattrMu.Lock()
+	defer xattrMu.Unlock()
+	if !xattrChecked {
+		rn, rargs := sysexec.Wrap("restic", "restore", "--help")
+		if out, err := exec.CommandContext(ctx, rn, rargs...).CombinedOutput(); err == nil {
+			xattrChecked, xattrOK = true, strings.Contains(string(out), "--exclude-xattr")
+		}
+	}
+	if !xattrOK {
+		return nil
+	}
+	return []string{"--exclude-xattr", "security.selinux"}
 }
 
 // Init creates the repository unless it exists.
@@ -367,7 +403,7 @@ func Restore(ctx context.Context, req RestoreRequest, log func(string)) (string,
 		log("current state saved as snapshot " + safety)
 	}
 	log("::step 1 restore")
-	args := []string{"restore", req.Snapshot, "--target", target, "--verify"}
+	args := append([]string{"restore", req.Snapshot, "--target", target, "--verify"}, skipSELinux(ctx)...)
 	for _, inc := range req.Include {
 		args = append(args, "--include", filepath.Clean(inc))
 	}
@@ -392,7 +428,7 @@ func Drill(ctx context.Context, r Repo, job string, log func(string)) (map[strin
 	os.RemoveAll(dir)
 	defer os.RemoveAll(dir)
 	log("::step 0 restore " + latest.Short)
-	if _, err := restic(ctx, r, log, "restore", latest.ID, "--target", dir, "--verify"); err != nil {
+	if _, err := restic(ctx, r, log, append([]string{"restore", latest.ID, "--target", dir, "--verify"}, skipSELinux(ctx)...)...); err != nil {
 		return nil, err
 	}
 	files, bytes, dumps, bad := 0, int64(0), 0, []string{}

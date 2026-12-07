@@ -4,9 +4,11 @@ services:
     restart: unless-stopped
     environment:
       WG_HOST: ${WG_HOST}
-      PASSWORD_HASH: ""
       PORT: "51821"
       WG_PORT: "${WG_PORT}"
+      BERTH_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    # the web UI asks for the admin password (an empty hash would leave it open to anyone who reaches it)
+    entrypoint: ["/bin/sh", "-c", "export PASSWORD_HASH=\"$$(wgpw \"$$BERTH_ADMIN_PASSWORD\" | cut -d\"'\" -f2)\" && exec docker-entrypoint.sh /usr/bin/dumb-init node server.js"]
     volumes:
       - ${BERTH_DATA}/data:/etc/wireguard
     ports:

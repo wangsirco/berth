@@ -114,7 +114,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 	for _, b := range berths {
 		bv = append(bv, berthView{Berth: b, Adopted: b.Project != "" && a.adopted(host, b.Project)})
 	}
-	tasks, _ := a.queue.List(host, 10)
+	tasks, _ := a.listTasks(host, 10)
 	out := map[string]any{"host": h, "berths": bv, "tasks": tasks, "version": version.Version}
 	if berthErr != nil {
 		e := errs.From(berthErr)

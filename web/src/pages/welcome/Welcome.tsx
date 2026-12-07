@@ -191,7 +191,7 @@ export default function Welcome() {
           onBack={step > 0 && id !== 'apply' && id !== 'done' ? () => setStep(step - 1) : undefined} onNext={() => void next()} busy={busy}
           nextDisabled={(id === 'security' && !!user?.needs_2fa) || applying || (id === 'ai' && preset === 'auto' && autoOk !== t('inst.ai_auto_phrase'))}
           nextLabel={id === 'done' ? t('inst.enter') : id === 'ai' && !token ? t('inst.ai_later') : undefined}
-          footer={id === 'names' ? <span className="text-[12px] text-mute">{t('inst.optional')}</span> : undefined}>
+          footer={id === 'names' ? <span className="text-[12px] text-mute">{t('welcome.names_skip')}</span> : undefined}>
           {err && <Notice tone="bad">{err}</Notice>}
 
           {id === 'network' && <>
@@ -214,14 +214,13 @@ export default function Welcome() {
           </>}
 
           {id === 'names' && <div className="space-y-3">
-            <div className="flex items-start gap-2 rounded-[var(--radius-box)] border border-acc bg-acc/10 px-3.5 py-2.5 text-[13px]"><span className="rounded bg-acc px-1.5 py-0.5 text-[11px] font-semibold text-white">{t('welcome.recommended')}</span><span>{t('welcome.localname_why')}</span></div>
             <LocalNameGuide embedded wizard />
           </div>}
 
           {id === 'security' && <div className="space-y-3">{user?.needs_2fa && <Notice tone="warn">{t('pub.wizard_2fa')}</Notice>}<PasskeyList onChange={() => void refresh()} /><TotpSetup onChange={() => void refresh()} /><LoginModeCard /></div>}
 
           {id === 'personal' && <>
-            <Field label={t('welcome.panel_name')} hint={t('welcome.panel_name_hint')}><Input value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} placeholder="mini" /></Field>
+            <Field label={t('welcome.panel_name')} hint={t('welcome.panel_name_hint')}><Input value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} placeholder={s.hostname || 'Berth'} /></Field>
             <Field label={t('inst.hostname')} hint={t('inst.hostname_hint')}><Input className="num" value={s.hostname} onChange={(e) => setS({ ...s, hostname: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })} /></Field>
             <Field label={t('inst.theme')}>
               <div className="grid grid-cols-3 gap-2">{(['system', 'light', 'dark'] as Theme[]).map((x) => (
@@ -329,7 +328,6 @@ export default function Welcome() {
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="primary" onClick={() => { localStorage.setItem('berth.tour', '1'); void finish('/local/overview?tour=1') }} data-testid="tour-start">{t('inst.tour_go')}</Button>
-              <Button onClick={() => void finish()}>{t('inst.tour_skip')}</Button>
             </div>
             <div className="rounded-[var(--radius-box)] border border-line bg-soft p-5 text-center">
               <p className="text-[20px] font-semibold">{t('inst.welcome_line')}</p>

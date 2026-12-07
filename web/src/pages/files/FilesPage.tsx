@@ -27,7 +27,7 @@ import { ARCHIVE, ExtractDialog, join, MoveDialog, parent, UploadDialog, type Up
 
 
 // the folders people actually look for, one click each
-const PLACES: [string, string][] = [['/srv/berth/caddy/sites', 'sites'], ['/srv/apps', 'apps'], ['/srv/code', 'code'], ['/srv/berth/backups', 'backups'], ['/home', 'home'], ['/', 'root']]
+const PLACES: [string, string][] = [['/srv/berth/caddy/sites', 'sites'], ['/srv/berth/apps', 'apps'], ['/srv/code', 'code'], ['/srv/berth/backups', 'backups'], ['/home', 'home'], ['/', 'root']]
 export interface Entry { name: string; path: string; dir: boolean; link?: boolean; link_target?: string; size: number; mtime: number; mode: string; perm: string; owner: string; group: string }
 
 const PREVIEW = /\.(png|jpe?g|gif|webp|avif|pdf|mp4|webm|mov|mp3|ogg|wav|m4a)$/i
@@ -80,7 +80,12 @@ export default function FilesPage() {
     try {
       const r = await get<{ result: Entry[] }>(`/api/v1/hosts/${host}/files/list?path=${encodeURIComponent(path)}${hidden ? '&hidden=1' : ''}`)
       setEntries(r.result ?? [])
-    } catch (e) { setEntries([]); setErr((e as ApiError).message) }
+    } catch (e) {
+      setEntries([])
+      // a common place that nothing has used yet is just empty, not an error
+      if ((e as ApiError).status === 404 && PLACES.some(([p]) => p === path)) return
+      setErr((e as ApiError).message)
+    }
   }
   useEffect(() => { void load() }, [path, hidden, host]) // eslint-disable-line react-hooks/exhaustive-deps
   const sorted = useMemo(() => [...entries].sort((a, b) => (a.dir !== b.dir ? (a.dir ? -1 : 1) : sort === 'size' ? b.size - a.size : sort === 'mtime' ? b.mtime - a.mtime : a.name.localeCompare(b.name))), [entries, sort])
@@ -148,6 +153,7 @@ export default function FilesPage() {
     ] : []),
   ]
   const [dragging, setDragging] = useState(false)
+  const here = PLACES.map(([p]) => p).filter((p) => p === path || path.startsWith(p === '/' ? '/' : p + '/')).sort((a, b) => b.length - a.length)[0]
   return (
     <div className={cx('space-y-3', dragging && 'rounded-[var(--radius-box)] outline-2 outline-dashed outline-acc')}
       onDragOver={(e) => { if (write && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
@@ -162,7 +168,7 @@ export default function FilesPage() {
       <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]" data-files-places>
         <span className="text-mute">{t('files.places')}</span>
         {PLACES.filter(([p]) => !roots.length || roots.includes('/') || roots.some((r) => p.startsWith(r))).map(([p, k]) => (
-          <button key={p} type="button" onClick={() => go(p)} className={cx('rounded-full border px-2.5 py-0.5', path === p ? 'border-acc bg-tint text-acc' : 'border-line hover:border-acc')}>{t('files.place_' + k)}</button>
+          <button key={p} type="button" onClick={() => go(p)} className={cx('rounded-full border px-2.5 py-0.5', p === here ? 'border-acc bg-tint text-acc' : 'border-line hover:border-acc')}>{t('files.place_' + k)}</button>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -261,13 +267,13 @@ export default function FilesPage() {
         onAdd={() => fileInput.current?.click()} onAddFolder={() => dirInput.current?.click()} onRemove={(k) => setUps((l) => l.filter((x) => x.key !== k))}
         onStart={() => void startUpload()} onClose={() => { setUpOpen(false); if (!upActive) setUps([]); else if (!upBusy) setUps((l) => l.filter((x) => x.state !== 'wait')) }}
         onExtract={(rel) => { setUpOpen(false); setUps([]); setExtracting({ name: rel, path: join(upDir || path, rel), dir: false, size: 0, mtime: 0, mode: '', perm: '', owner: '', group: '' }) }} />}
-      {prompt && <NamePrompt kind={prompt.kind} entry={prompt.entry} dir={path} selected={selected} onClose={() => setPrompt(null)} onDone={done} />}
+      {prompt && <NamePrompt kind={prompt.kind} entry={prompt.entry} dir={path} selected={selected} onClose={() => setPrompt(null)} onDone={done} onCreated={setEdit} />}
       {search && <SearchDialog dir={path} top={roots.includes('/') ? '/' : roots[0] ?? path} onClose={() => setSearch(null)} onOpen={(p) => { setSearch(null); go(parent(p)) }} />}
     </div>
   )
 }
 
-function NamePrompt({ kind, entry, dir, selected, onClose, onDone }: { kind: 'file' | 'dir' | 'rename' | 'archive'; entry?: Entry; dir: string; selected: Entry[]; onClose: () => void; onDone: () => void }) {
+function NamePrompt({ kind, entry, dir, selected, onClose, onDone, onCreated }: { kind: 'file' | 'dir' | 'rename' | 'archive'; entry?: Entry; dir: string; selected: Entry[]; onClose: () => void; onDone: () => void; onCreated?: (e: Entry) => void }) {
   const t = useT()
   const run = useChange()
   const { host } = useHost()
@@ -277,7 +283,8 @@ function NamePrompt({ kind, entry, dir, selected, onClose, onDone }: { kind: 'fi
     onClose()
     const target = join(dir, name)
     if (kind === 'dir') run('file.mkdir', { path: target }, { host, onDone })
-    if (kind === 'file') run('file.write', { path: target, content: '' }, { host, onDone })
+    // a new file opens in the editor right away: an empty file is rarely what was wanted
+    if (kind === 'file') run('file.write', { path: target, content: '' }, { host, onDone: () => { onDone(); onCreated?.({ name, path: target, dir: false, size: 0, mtime: Math.floor(Date.now() / 1000), mode: '', perm: '', owner: '', group: '' }) } })
     if (kind === 'rename') run('file.rename', { path: entry!.path, to: target }, { host, onDone })
     if (kind === 'archive') run('file.archive', { paths: selected.map((e) => e.path), dest: target }, { host, onDone })
   }
@@ -285,7 +292,7 @@ function NamePrompt({ kind, entry, dir, selected, onClose, onDone }: { kind: 'fi
     <Dialog open onOpenChange={(o) => !o && onClose()} title={t('files.prompt_' + kind)}
       footer={<><Button className="ml-auto" onClick={onClose}>{t('common.cancel')}</Button><Button variant="primary" disabled={!name || name.includes('/')} onClick={submit}>{t('common.next')}</Button></>}>
       <form onSubmit={(e) => { e.preventDefault(); if (name) submit() }} className="px-4 py-3">
-        <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} aria-label={t('files.name')} />
+        <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} aria-label={t('files.name')} placeholder={kind === 'file' ? 'index.html' : undefined} />
         {kind === 'archive' && <p className="mt-1.5 text-[12px] text-mute">{t('files.archive_formats')}</p>}
       </form>
     </Dialog>

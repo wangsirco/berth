@@ -97,7 +97,7 @@ export function Jobs() {
         </Box>
       )}
       {edit && <JobDialog job={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
-      {runs && <RunsDrawer job={runs} onClose={() => setRuns(null)} />}
+      {runs && <RunsDrawer job={runs} onRun={manage ? () => run('cron.run', { id: runs.id }, { host }) : undefined} onClose={() => setRuns(null)} />}
     </div>
   )
 }
@@ -204,7 +204,7 @@ function JobDialog({ job, onClose }: { job: Job | null; onClose: () => void }) {
   )
 }
 
-function RunsDrawer({ job, onClose }: { job: Job; onClose: () => void }) {
+function RunsDrawer({ job, onRun, onClose }: { job: Job; onRun?: () => void; onClose: () => void }) {
   const t = useT()
   const { host } = useHost()
   const d = useApi<{ items: Run[] }>(`/api/v1/hosts/${host}/jobs/${job.id}/runs`, [job.id])
@@ -215,7 +215,7 @@ function RunsDrawer({ job, onClose }: { job: Job; onClose: () => void }) {
   return (
     <Drawer open onOpenChange={(o) => !o && onClose()} title={job.name}>
       <div className="space-y-0">
-        {items.length === 0 && <Empty title={t('jobs.no_runs')} />}
+        {items.length === 0 && <Empty title={t('jobs.no_runs')} action={onRun && <Button variant="primary" onClick={onRun}><Play className="size-3.5" />{t('action.cron.run')}</Button>} />}
         {items.map((r) => (
           <div key={r.id} className="border-b border-line">
             <button className="flex w-full items-center gap-3 px-4 py-2 text-left text-[12.5px] hover:bg-soft" onClick={() => setOpen(open === r.id ? null : r.id)}>

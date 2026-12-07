@@ -85,6 +85,7 @@ func (a *App) panelServicesState(ctx context.Context, host string) []panelServic
 		} `json:"items"`
 	}
 	var ctrs []struct {
+		Name     string `json:"name"`
 		Project  string `json:"project"`
 		State    string `json:"state"`
 		MemBytes int64  `json:"mem_bytes"`
@@ -103,6 +104,7 @@ func (a *App) panelServicesState(ctx context.Context, host string) []panelServic
 				}
 			}
 		} else {
+			idle := true // every stopped container of it was stopped on purpose
 			for _, c := range ctrs {
 				if c.Project == s.Project {
 					found = true
@@ -110,7 +112,14 @@ func (a *App) panelServicesState(ctx context.Context, host string) []panelServic
 					if s.State == "" || c.State != "running" {
 						s.State = map[bool]string{true: "active", false: "inactive"}[c.State == "running"]
 					}
+					if c.State != "running" && !a.stoppedOnPurpose(host, c.Name) {
+						idle = false
+					}
 				}
+			}
+			// an extension Berth or a person stopped on purpose (Xray with no nodes) is not "down"
+			if found && s.Group == "extension" && s.State == "inactive" && idle {
+				s.State = "standby"
 			}
 		}
 		if !found {

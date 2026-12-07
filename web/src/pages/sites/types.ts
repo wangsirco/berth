@@ -64,14 +64,16 @@ export interface DiagLayer { layer: string; status: 'ok' | 'warn' | 'fail' | 'sk
 export interface Integration { id: string; kind: string; name: string; hint?: string; check?: { zones_read: boolean; dns_read: boolean; zone_count: number }; used_by?: string[] }
 export interface CertRow { id: number; name: string; source: string; info: { domains: string[]; not_after: string; issuer: string; key_type: string; fingerprint: string; chain_len: number; self_signed: boolean }; auto_renew: boolean; used_by?: string[]; history: { fingerprint: string; not_after: string; replaced_at: number }[] }
 
-export const targetText = (s: Site) => {
+// targetText: where a site sends visitors, in words (pass the translator for the reader's language)
+export const targetText = (s: Site, tr?: (k: string) => string) => {
   const t = s.target
+  const w = (k: string, en: string) => (tr ? tr(k) : en)
   switch (t.type) {
     case 'container': return t.container ? `${t.container}${t.port ? ':' + t.port : ''}` : ''
-    case 'project': return t.project ? `project ${t.project}` : ''
-    case 'php': return `PHP ${t.php?.length === 2 ? t.php[0] + '.' + t.php[1] : t.php}${t.native ? ' · native' : ''}${t.root_sub ? ' · /' + t.root_sub : ''}`
+    case 'project': return t.project ? `${w('sites.target_project', 'project')} ${t.project}` : ''
+    case 'php': return `PHP ${t.php?.length === 2 ? t.php[0] + '.' + t.php[1] : t.php}${t.native ? ' · ' + w('sites.php_native', 'native') : ''}${t.root_sub ? ' · /' + t.root_sub : ''}`
     case 'address': return (t.upstreams ?? []).join(', ')
-    case 'static': return 'static'
+    case 'static': return w('sites.target_static', 'static')
     case 'redirect': return t.to ?? ''
   }
 }

@@ -210,18 +210,22 @@ func (a *App) sitePlan(env change.Env, s *Site, del bool, summary string) (chang
 	if err != nil {
 		return change.Plan{}, err
 	}
-	if !st.Running {
+	// a new site may come before the website entry: creating it sets the entry up first,
+	// and the config is checked by the real Caddy when it is applied
+	if !st.Running && summary != "plan.site.create" {
 		return change.Plan{}, errs.New(409, "edge.not_installed")
 	}
 	before, after, err := a.renderWith(env.Host, s, del)
 	if err != nil {
 		return change.Plan{}, err
 	}
-	if err := a.pushCerts(env.Ctx, env.Host, *s); err != nil {
-		return change.Plan{}, err
-	}
-	if err := a.call(env.Ctx, env.Host, "POST", "/v1/edge/validate", json.RawMessage(after), nil); err != nil {
-		return change.Plan{}, err
+	if st.Running {
+		if err := a.pushCerts(env.Ctx, env.Host, *s); err != nil {
+			return change.Plan{}, err
+		}
+		if err := a.call(env.Ctx, env.Host, "POST", "/v1/edge/validate", json.RawMessage(after), nil); err != nil {
+			return change.Plan{}, err
+		}
 	}
 	p := change.Plan{Summary: summary, SummaryP: map[string]any{"domain": s.Primary(), "domains": strings.Join(s.Domains, ", ")},
 		Risk:     change.RiskMedium,
@@ -264,6 +268,14 @@ func (a *App) applyEdge(env change.Env) error {
 	}
 	if err := a.pushCerts(env.Ctx, env.Host); err != nil {
 		return err
+	}
+	// every static site has its folder (ones made before it was created with the site get it here)
+	if list, err := a.sites(env.Host); err == nil {
+		for _, s := range list {
+			if s.Target.Type == "static" {
+				a.call(env.Ctx, env.Host, "POST", "/v1/files/mkdir", map[string]any{"root": "/", "path": caddy.Root + "/sites/" + s.Primary()}, nil)
+			}
+		}
 	}
 	if env.Host == "local" {
 		if err := a.pushEntryCert(env.Ctx); err != nil {
@@ -505,6 +517,11 @@ func init() {
 			if err != nil {
 				return plan, err
 			}
+			// a site needs the website entry: when it is not running, this same change sets it up first
+			if es, err := a.edgeStatus(env.Ctx, env.Host); err == nil && !es.Running {
+				plan.Commands = append([]string{"# " + T("zh-CN", "app.edge_first", nil)}, plan.Commands...)
+				plan.Affected = append(plan.Affected, projObj(caddy.Project, env.Host))
+			}
 			if acc != nil {
 				steps, manual, err := a.accessSteps(env.Ctx, env.Host, s, *acc)
 				if err != nil {
@@ -545,6 +562,9 @@ func init() {
 			if acc != nil {
 				s = accessSiteOptions(s, *acc)
 			}
+			if err := a.edgeUpFirst(env); err != nil {
+				return nil, nil, err
+			}
 			if err := a.ensureSiteCert(&s); err != nil {
 				return nil, nil, err
 			}
@@ -555,6 +575,10 @@ func init() {
 			}
 			if err := a.saveSite(env.Host, &s, ""); err != nil {
 				return nil, nil, err
+			}
+			if s.Target.Type == "static" {
+				// the folder the owner uploads into; the welcome page shows until it has an index file
+				a.call(env.Ctx, env.Host, "POST", "/v1/files/mkdir", map[string]any{"root": "/", "path": caddy.Root + "/sites/" + s.Primary()}, nil)
 			}
 			if err := a.syncPHPSite(env, &s, nil); err != nil {
 				if isNativePHP(&s) { // take down what the failed start left behind
@@ -662,6 +686,9 @@ func init() {
 			}
 			if err := a.saveSite(env.Host, &s, ""); err != nil {
 				return nil, nil, err
+			}
+			if s.Target.Type == "static" { // already there is fine
+				a.call(env.Ctx, env.Host, "POST", "/v1/files/mkdir", map[string]any{"root": "/", "path": caddy.Root + "/sites/" + s.Primary()}, nil)
 			}
 			if isNativePHP(&s) { // the site's own FPM comes up before Caddy is pointed at it
 				if err := a.syncPHPSite(env, &s, &old); err != nil {

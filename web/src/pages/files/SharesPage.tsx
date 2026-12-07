@@ -1,7 +1,8 @@
 import { Ban, Clock, Download, Inbox, Link2, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useChange } from '@/components/change/ChangeDialog'
-import { useHost } from '@/components/shell/host'
+import { hostPath, useHost } from '@/components/shell/host'
 import { Box, Empty, Notice, Pill } from '@/components/ui/Box'
 import { Button } from '@/components/ui/Button'
 import { cx } from '@/components/ui/cx'
@@ -76,7 +77,7 @@ export default function SharesPage() {
       <Box title={t('shst.links')} count={s.links.length} right={<div className="flex flex-wrap gap-1">{['', ...STATES].map((x) => (
         <Button key={x} size="sm" variant={state === x ? 'primary' : 'ghost'} onClick={() => setState(x)}>{t('shst.st_' + (x || 'all'))} <span className="num text-[11px] opacity-70">{x ? s.links.filter((l) => l.state === x).length : s.links.length}</span></Button>
       ))}</div>}>
-        {links.length === 0 && <Empty title={t('shst.no_links')} />}
+        {links.length === 0 && <Empty title={t('shst.no_links')} action={s.links.length === 0 ? <Link to={hostPath(host, 'files')}><Button variant="primary">{t('shst.go_files')}</Button></Link> : undefined}>{s.links.length === 0 ? t('shst.no_links_hint') : undefined}</Empty>}
         <div className="divide-y divide-line text-[13px]">
           {links.map((l) => (
             <div key={l.id} className="px-4 py-2.5" data-share-link={l.id}>

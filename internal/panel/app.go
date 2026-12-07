@@ -201,7 +201,7 @@ func (a *App) Start(ctx context.Context) {
 		time.Sleep(time.Minute)
 		if a.proxyInstalled() && !slices.ContainsFunc(a.proxyNodes(), func(n *ProxyNode) bool { return n.Enabled }) {
 			c, cancel := context.WithTimeout(ctx, 40*time.Second)
-			a.call(c, "local", "POST", "/v1/proxy/stop", nil, nil)
+			a.idleProxy(c)
 			cancel()
 		}
 	}()

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -75,37 +76,71 @@ var probeClient = func(insecure bool) *http.Client {
 	return &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: insecure}, DisableKeepAlives: true}}
 }
 
-// probe runs one check: ok, latency, error text.
+// publicDialer looks names up through public DNS. A check whose name this server's own DNS
+// cannot find (a router that has not caught up with a new subdomain yet) is tried once more
+// through it, so a local DNS hiccup is not reported as the site being down.
+var publicDialer = &net.Dialer{Timeout: 10 * time.Second, Resolver: &net.Resolver{PreferGo: true,
+	Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		var err error
+		for _, s := range publicDNS {
+			var c net.Conn
+			if c, err = (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "udp", s); err == nil {
+				return c, nil
+			}
+		}
+		return nil, err
+	}}}
+
+var publicDNS = []string{"1.1.1.1:53", "8.8.8.8:53"}
+
+func isDNSErr(err error) bool {
+	var d *net.DNSError
+	return errors.As(err, &d)
+}
+
+// probe runs one check: ok, latency, error text. A name the local DNS cannot find is looked
+// up once more through public DNS before the check counts as failed.
 func probe(ctx context.Context, c uptimeCheck) (bool, int, string) {
+	ok, ms, msg, err := probeWith(ctx, c, &net.Dialer{Timeout: 10 * time.Second}, probeClient(c.Insecure))
+	if !ok && isDNSErr(err) {
+		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: c.Insecure}, DisableKeepAlives: true, DialContext: publicDialer.DialContext}
+		if ok2, ms2, msg2, err2 := probeWith(ctx, c, publicDialer, &http.Client{Timeout: 10 * time.Second, Transport: tr}); !isDNSErr(err2) {
+			return ok2, ms2, msg2
+		}
+	}
+	return ok, ms, msg
+}
+
+func probeWith(ctx context.Context, c uptimeCheck, dialer *net.Dialer, client *http.Client) (bool, int, string, error) {
 	start := time.Now()
 	ms := func() int { return int(time.Since(start).Milliseconds()) }
 	if c.Kind == "tcp" {
-		conn, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", c.Target)
+		conn, err := dialer.DialContext(ctx, "tcp", c.Target)
 		if err != nil {
-			return false, ms(), shortErr(err)
+			return false, ms(), shortErr(err), err
 		}
 		conn.Close()
-		return true, ms(), ""
+		return true, ms(), "", nil
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", c.Target, nil)
 	if err != nil {
-		return false, 0, shortErr(err)
+		return false, 0, shortErr(err), nil
 	}
 	req.Header.Set("User-Agent", "Berth-Uptime")
-	resp, err := probeClient(c.Insecure).Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		return false, ms(), shortErr(err)
+		return false, ms(), shortErr(err), err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	d := ms()
 	if c.Expect != 0 && resp.StatusCode != c.Expect || c.Expect == 0 && resp.StatusCode >= 400 {
-		return false, d, "HTTP " + strconv.Itoa(resp.StatusCode)
+		return false, d, "HTTP " + strconv.Itoa(resp.StatusCode), nil
 	}
 	if c.Keyword != "" && !strings.Contains(string(body), c.Keyword) {
-		return false, d, "keyword missing"
+		return false, d, "keyword missing", nil
 	}
-	return true, d, ""
+	return true, d, "", nil
 }
 
 // probeFrom runs the check on another managed host (an outside view of the site). reached

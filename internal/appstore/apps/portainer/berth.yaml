@@ -15,3 +15,4 @@ fields:
   - {"key": "HTTP_PORT", "type": "port", "default": "9000", "required": true, "label": {"zh-CN": "端口", "zh-TW": "連接埠", "en": "Port"}, "hint": {"zh-CN": "只在本机监听；对外访问请建站点", "zh-TW": "只在本機監聽；對外存取請建立站點", "en": "Listens on this host only; add a site to publish it"}}
 health: {"service": "portainer", "port": 9000, "path": "/"}
 site: {"service": "portainer", "port": 9000}
+first_login: {"zh-CN": "装好后 5 分钟内打开它并创建管理员；超时它会锁住，到容器页重启一下即可", "zh-TW": "裝好後 5 分鐘內打開它並建立管理員；逾時它會鎖住，到容器頁重新啟動即可", "en": "Open it within 5 minutes to create the admin; after that it locks itself, restart it from Containers"}

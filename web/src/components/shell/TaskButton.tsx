@@ -31,11 +31,11 @@ export function TaskButton({ onOpen }: { onOpen: (changeId?: string) => void }) 
       </span>
       {cur && (
         <span className="flex w-full flex-col gap-1 pl-6">
-          <span className="truncate text-[12px] text-mute">{t('kind.' + cur.kind)}{cur.status === 'waiting' && cur.wait_reason ? ' · ' + t(cur.wait_reason, cur.wait_params ?? {}) : ''}</span>
+          <span className="truncate text-[12px] text-mute">{t('kind.' + cur.kind)}{cur.object ? ' · ' + cur.object : ''}{cur.status === 'waiting' && cur.wait_reason ? ' · ' + t(cur.wait_reason, cur.wait_params ?? {}) : ''}</span>
           {cur.status === 'running' && <Steps task={cur} />}
         </span>
       )}
-      {!busy && last?.status === 'failed' && <span className="truncate pl-6 text-[12px] text-bad">{t('tasks.side_failed', { what: t('kind.' + last.kind) })}</span>}
+      {!busy && last?.status === 'failed' && <span className="truncate pl-6 text-[12px] text-bad">{t('tasks.side_failed', { what: t('kind.' + last.kind) + (last.object ? ' · ' + last.object : '') })}</span>}
     </button>
   )
 }

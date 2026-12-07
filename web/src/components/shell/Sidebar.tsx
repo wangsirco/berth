@@ -9,6 +9,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useState } from 'react'
 import { askAI, useAIReady } from '@/components/ai/AiDrawer'
 import { can, useAuth } from '@/lib/auth'
+import { patch } from '@/lib/api'
 import { useApi } from '@/lib/hooks'
 import { LOCALES, useLocale, useT } from '@/lib/i18n'
 import { useTheme } from '@/lib/theme'
@@ -133,7 +134,7 @@ export function Sidebar({ onSearch, onTerminal, onTasks, counts, panelName, onNa
             { label: <><Moon className="size-4" />{t('theme.dark')}{theme === 'dark' && ' ✓'}</>, onClick: () => setTheme('dark') },
             { label: <><Monitor className="size-4" />{t('theme.system')}{theme === 'system' && ' ✓'}</>, onClick: () => setTheme('system') },
             'sep',
-            ...LOCALES.map((l) => ({ label: <>{t('locale.' + l)}{locale === l && ' ✓'}</>, onClick: () => setLocale(l) })),
+            ...LOCALES.map((l) => ({ label: <>{t('locale.' + l)}{locale === l && ' ✓'}</>, onClick: () => { setLocale(l); void patch('/api/v1/me', { locale: l }).catch(() => {}) } })), // the panel's own messages (errors, alerts) follow too
             'sep',
             { label: <><LogOut className="size-4" />{t('shell.logout')}</>, onClick: () => void logout() },
           ]} />

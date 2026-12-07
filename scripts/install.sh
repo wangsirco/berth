@@ -309,7 +309,8 @@ if [ -s /var/lib/berth/setup-url ]; then
     echo "    $label $url"
     [ -z "$first" ] && [ "$label" = "内网 LAN " ] && first=$url
   done < /var/lib/berth/setup-url
-  if [ -n "${PUBIP:-}" ] && ! grep -q "//$PUBIP:" /var/lib/berth/setup-url; then
+  # the public address only when the panel was opened to the internet: otherwise it cannot open
+  if [ "$PUBLIC" = 1 ] && [ -n "${PUBIP:-}" ] && ! grep -q "//$PUBIP:" /var/lib/berth/setup-url; then
     echo "    公网 WAN  https://$PUBIP:$PORT/setup/$code"
   fi
   if command -v qrencode >/dev/null 2>&1 && [ -n "$first" ]; then

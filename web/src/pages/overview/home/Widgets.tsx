@@ -214,7 +214,7 @@ export function HealthWidget() {
   return (
     <WCard title={t('dash.health')} to={hostPath(host, 'monitor')}>
       {!s ? <div className="text-mute">—</div> : issues.length === 0
-        ? <div className="flex items-center gap-2 text-ok"><CircleCheck className="size-7" /><div><div className="text-[15px] font-semibold">{t('home.healthy')}</div><div className="text-[12px] text-mute">{t('dash.all_good', { up: s.uptime.up })}</div></div></div>
+        ? <div className="flex items-center gap-2 text-ok"><CircleCheck className="size-7" /><div><div className="text-[15px] font-semibold">{t('home.healthy')}</div><div className="text-[12px] text-mute">{s.uptime.up > 0 ? t('home.monitors_up', { n: s.uptime.up }) : t('home.no_monitors')}</div></div></div>
         : <div className="flex items-start gap-2 text-bad"><ShieldAlert className="mt-0.5 size-6 shrink-0" /><div className="space-y-0.5 text-[12.5px]">{issues.map((x) => <div key={x}>{x}</div>)}</div></div>}
       {s && (s.uptime.unwatched ?? 0) > 0 && <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px] text-warn" onClick={(e) => e.preventDefault()}>
         {t('dash.unwatched', { n: s.uptime.unwatched! })}
@@ -259,7 +259,7 @@ export function SiteReport({ size }: { size: Size }) {
   return (
     <WCard title={t('home.w.site_report')} to={hostPath(host, 'sites')}
       right={sites.data && list.length > 0 && <span className="text-[12.5px] text-mute">{t('home.visitors_24h', { n: total.toLocaleString() })}</span>}>
-      {sites.data && list.length === 0 && <p className="text-[13px] text-mute">{t('home.no_sites')} <Link className="text-acc hover:underline" to={hostPath(host, 'sites?new=1')}>{t('home.new_site')}</Link></p>}
+      {sites.data && list.length === 0 && <p className="text-[13px] text-mute">{t('home.no_sites')} <Link className="text-acc hover:underline" to={hostPath(host, 'sites?new=1')}>{t('home.new_site_card')} →</Link></p>}
       <div className={cx(size === 'l' && 'grid gap-x-8 md:grid-cols-2')} data-site-report>
         {shown.map((s) => <SiteRow key={s.id} s={s} host={host} onStats={onStats} max={max} />)}
       </div>

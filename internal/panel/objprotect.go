@@ -43,6 +43,7 @@ type objProtect struct {
 	Sites  []protectSite    `json:"sites"`
 	Hint   string           `json:"hint,omitempty"` // why something is not offered (vm: snapshots)
 	Extra  map[string]int64 `json:"extra,omitempty"`
+	LAN    []string         `json:"lan,omitempty"` // addresses on the LAN (an app published on its port, no site)
 }
 
 // objectSites: the sites an object is reached through.
@@ -134,6 +135,9 @@ func (a *App) objectProtect(ctx context.Context, host, typ, id string) objProtec
 			}
 		}
 	}
+	if typ == "compose" {
+		out.LAN = a.lanAddresses(ctx, host, id)
+	}
 	meta := a.secMeta(host)
 	checks, _ := a.uptimeChecks(false)
 	for _, s := range sites {
@@ -158,4 +162,35 @@ func init() {
 			writeJSON(w, 200, a.objectProtect(r.Context(), r.PathValue("host"), typ, r.PathValue("id")))
 		}))
 	})
+}
+
+// lanAddresses: the web addresses a compose project answers on from the LAN — its TCP
+// ports published on every address (not only 127.0.0.1).
+func (a *App) lanAddresses(ctx context.Context, host, project string) []string {
+	cs, err := a.containers(ctx, host)
+	if err != nil {
+		return nil
+	}
+	var lan struct {
+		IP string `json:"ip"`
+	}
+	if a.call(ctx, host, "GET", "/v1/net/lan-ip", nil, &lan) != nil || lan.IP == "" {
+		return nil
+	}
+	var out []string
+	for _, c := range cs {
+		if c.Project != project {
+			continue
+		}
+		for _, p := range c.Ports {
+			if p.Public == 0 || p.Proto == "udp" || p.IP == "127.0.0.1" || p.IP == "::1" || strings.Contains(p.IP, ":") {
+				continue
+			}
+			u := "http://" + lan.IP + ":" + strconv.Itoa(p.Public)
+			if !slices.Contains(out, u) {
+				out = append(out, u)
+			}
+		}
+	}
+	return out
 }

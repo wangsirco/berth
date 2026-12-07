@@ -2,6 +2,91 @@
 
 简体中文在前，English below each version.
 
+## 2.6.0 · 2026-12-08
+
+这一版我们从一台全新的服务器开始，像普通用户一样把常用功能完整用了一遍：安装、网站、应用商店、数据库、文件、备份、防火墙、通知和成员权限。路上碰到的 66 处不顺手、报错和隐患全部修好了。最重要的几件：商店里的应用装好后不再有空密码或默认密码；数据库的系统库不会再被误删；备份任务能正常保存，在 Fedora、RHEL 这类系统上也能恢复；操作失败时不会再提示「完成」。
+
+### 安全
+- File Browser 装好后不再能用 admin/admin 登录，WireGuard Easy 的管理页也不再没有密码。两个应用都会自动生成管理员密码，旧版本升级时也会补上。
+- 装完应用会告诉你怎么第一次登录：自动生成的密码在哪里看，哪些应用要在几分钟内建好管理员。
+- 数据库里的系统库（mysql、information_schema 等）单独放在后面，只能导出，不能删除或导入。
+- 删除直接装在系统上的数据库前，也会先留一份备份。
+
+### 操作结果说实话
+- 操作失败时只显示失败原因，填好的表单原样保留，不会再提示「安装完成」或者直接关掉窗口。
+- 防火墙改动如果 60 秒内没确认、被自动恢复，任务记录里会标成「已撤销」，不再显示「已完成」。
+- 防火墙预览只列出真正要改的规则，不再看起来像要删光整个封禁名单。规则用你选的语言写，比如「拒绝 TCP 8543，来源：任何来源」。
+
+### 备份
+- 新建备份任务可以正常保存了。
+- 在开了 SELinux 的系统（Fedora、RHEL 系）上，恢复演练和还原不再必定失败。出错时会写出真正的原因。
+- 「备份什么」里可以直接勾选网站和直接装在系统上的数据库，库名从列表里选。面板自己的服务不再出现在列表里。
+- 第一次添加备份目的地时，缺少的备份工具会自动装好。目的地和任务的名字可以留空，定时会用「每天 03:00」这样的说法写出来。
+- 还原时显示短的快照编号，方便核对。
+
+### 网站和应用商店
+- 网站入口还没装时也能直接新建网站，Berth 会顺手把入口装好。静态网站会建好自己的文件夹。
+- 应用默认在内网能打开，不再只限本机。应用时区跟随服务器，不再固定为香港时间。
+- 端口填错会当场标红；再装一份同样的应用时，会自动换一个名字和一个空闲端口。
+- 新建数据库时可以顺手建一个同名用户，密码只显示一次。
+- 「全部应用」改名为「直装应用」，几十个容器应用不再藏在第二个标签里。全站统一叫「网站」。
+
+### 更清楚的提示
+- 任务列表在标题后写出操作对象，例如「安装应用 · filebrowser」，不会再有好几条一模一样的记录。
+- 告警通知写成完整的话，不再出现原始 JSON 或英文代号。计划任务一直失败时，告警会更新次数和时间。
+- 没有权限时会写出缺的是哪一项，叫法和成员页一致，例如「应用商店 · 安装」。
+- 在侧栏切换语言后，面板发出的报错和告警也换成同一种语言。
+
+### 其他改进
+- 首页、设置向导、文件、分享和计划任务里的空状态都会告诉你下一步怎么做。
+- 修好了这些问题：
+  - 「应用数据」常用位置是坏链接；
+  - 手机上无法添加到主屏幕；
+  - 手机顶栏显示「local」；
+  - Xray 停用后面板误报容器停止；
+  - 本机解析不到的域名被报成网站打不开。
+
+---
+
+For this release we started from a fresh server and used Berth the way an ordinary user would. We went through installing, websites, the app store, databases, files, backups, the firewall, notifications and member permissions. Everything that got in the way along the route is fixed: 66 rough edges, errors and risks. The most important fixes: store apps no longer come up with an empty or default password, and system databases can no longer be deleted by mistake. Backup jobs save correctly and restore on Fedora and RHEL-family systems. A failed action no longer says "done".
+
+- **Security**
+  - File Browser no longer accepts admin/admin.
+  - WireGuard Easy's admin page is no longer open without a password. Both apps now get a generated admin password, and existing installs get one when they upgrade.
+  - After an install, Berth tells you how to sign in for the first time.
+  - System databases (mysql, information_schema and the like) are listed last and can only be exported, not deleted or imported.
+  - Databases installed directly on the system are backed up before they are deleted.
+- **Honest results**
+  - A failed action shows only the reason and keeps your form as it was.
+  - A firewall change that rolled back after 60 seconds without confirmation is marked "reverted".
+  - The firewall preview lists only the rules that actually change, written in your language.
+- **Backups**
+  - New backup jobs save correctly.
+  - Drills and restores no longer always fail on SELinux systems (Fedora, RHEL family), and when something goes wrong you see the real cause.
+  - Websites and databases installed on the system can be picked directly, and the panel's own services are no longer listed.
+  - Missing backup tools are installed the first time you add a destination.
+  - Names can be left empty, and schedules read as "every day at 03:00".
+  - Restores show a short snapshot ID.
+- **Websites and the store**
+  - You can create a website before the website entry is installed; Berth sets the entry up for you.
+  - Static sites get their own folder.
+  - Apps are reachable on the local network by default and use the server's time zone.
+  - Bad ports are flagged right in the form, and a second copy of an app gets a free name and port.
+  - Creating a database can create a matching user in the same step.
+- **Clearer wording**
+  - Tasks name what they act on.
+  - Alerts read as full sentences and keep counting while a scheduled job keeps failing.
+  - Permission errors name the missing permission the way the members page does.
+  - Switching the language in the sidebar also switches the panel's messages.
+- **Other improvements**
+  - Empty pages say what to do next.
+  - Fixed these problems:
+    - a broken "App data" shortcut;
+    - "Add to Home Screen" not working on phones;
+    - "local" in the mobile header;
+    - a false "container stopped" alert after Xray is turned off;
+    - sites reported down when only this server couldn't resolve their name.
+
 ## 2.5.1 · 2026-12-06
 
 这一版修好了全新安装时最容易卡住的地方：在小内存的新服务器上，网站入口现在几秒就能装好。商店里把应用设成公网访问时，如果网站入口还没就绪，会顺手先把它装好，不会再出现「显示完成、其实没建站点」的情况。

@@ -190,3 +190,44 @@ func TestSecAlertReadable(t *testing.T) {
 		t.Fatalf("%q", body)
 	}
 }
+
+// A container Berth stopped on purpose (Xray with no nodes) stays "on purpose" after the panel
+// restarts, and its open "container down" alert is closed; starting it again clears the mark.
+func TestStoppedOnPurposeSurvivesRestart(t *testing.T) {
+	c := newTC(t)
+	a := c.app
+	r, _ := a.alertRule("container_down")
+	a.fire(r, "local/"+proxyContainer, "local", map[string]any{"container": proxyContainer, "host": "local", "state": "exited"})
+	a.expectStopped("local", proxyContainer)
+	var open int
+	a.db.QueryRow(`SELECT COUNT(*) FROM alert_events WHERE rule='container_down' AND state!='resolved'`).Scan(&open)
+	if open != 0 {
+		t.Fatal("the alert should close once the stop is known to be on purpose")
+	}
+	alertStates.Delete(a) // what a panel restart does to the in-memory state
+	if !a.stoppedOnPurpose("local", proxyContainer) {
+		t.Fatal("forgotten after a restart")
+	}
+	a.expectRunning("local", proxyContainer)
+	if a.stoppedOnPurpose("local", proxyContainer) {
+		t.Fatal("still marked after starting it again")
+	}
+}
+
+func TestBackupFailedAlertReadsAsSentence(t *testing.T) {
+	a := &App{}
+	ev := alertEvent{Rule: "backup_failed", Host: "local", Params: map[string]any{"job": "daily", "kind": "drill",
+		"error": `{"code":"backup.restic_failed","params":{"detail":"permission denied"}}`}}
+	_, body := a.eventText(ev, "zh-CN")
+	if strings.Contains(body, "{") || strings.Contains(body, "drill") || !strings.Contains(body, "恢复演练") || !strings.Contains(body, "备份工具报错") {
+		t.Fatalf("body = %q", body)
+	}
+}
+
+func TestNewLoginAlertNamesTheMethod(t *testing.T) {
+	a := &App{}
+	_, body := a.eventText(alertEvent{Rule: "new_login", Params: map[string]any{"user": "u1", "ip": "10.0.0.9", "method": "password"}}, "zh-CN")
+	if strings.Contains(body, "password") || !strings.Contains(body, "（密码）") {
+		t.Fatalf("body = %q", body)
+	}
+}

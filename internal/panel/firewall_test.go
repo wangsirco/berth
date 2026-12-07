@@ -1,6 +1,8 @@
 package panel
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/wangsirco/berth/internal/change"
@@ -44,5 +46,33 @@ func TestWithRule(t *testing.T) {
 	out = withRule(rules, fwRuleParams{fwRule: fwRule{Action: "allow"}})
 	if len(out) != 3 {
 		t.Fatal(out)
+	}
+}
+
+func TestFirewallSummaryIsInReadersLanguage(t *testing.T) {
+	d := describeRule(fwRule{Action: "deny", Proto: "tcp", Ports: "8543", Source: "any"})
+	if got := T("zh-CN", "plan.firewall.rule.set", map[string]any{"rule": d}); !strings.Contains(got, "拒绝 TCP 8543，来源：任何来源") {
+		t.Fatalf("zh-CN: %q", got)
+	}
+	// plans are stored as JSON, so the value comes back as map[string]any
+	var back map[string]any
+	b, _ := json.Marshal(d)
+	json.Unmarshal(b, &back)
+	if got := T("en", "plan.firewall.rule.set", map[string]any{"rule": back}); !strings.Contains(got, "deny TCP 8543 from anywhere") {
+		t.Fatalf("en: %q", got)
+	}
+}
+
+func TestPreviewLeavesOutSetElements(t *testing.T) {
+	in := "table inet berth {\n\tset rep_v4 {\n\t\ttype ipv4_addr\n\t\telements = { 1.0.0.0/8,\n\t\t\t     2.0.0.0/8 }\n\t}\n\tset x {\n\t\telements = { 3.0.0.0/8 }\n\t}\n\tchain input {\n\t}\n}"
+	got := withoutElements(in)
+	if strings.Contains(got, "/8") || !strings.Contains(got, "chain input") || !strings.Contains(got, "type ipv4_addr") {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestForbiddenNamesThePermission(t *testing.T) {
+	if got := T("zh-CN", "auth.forbidden", map[string]any{"perm": "store.install"}); got != "没有权限做这件事（需要「应用商店 · 安装」）" {
+		t.Fatalf("%q", got)
 	}
 }

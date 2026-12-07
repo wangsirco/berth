@@ -27,7 +27,7 @@ export function TaskStrip({ tasks }: { tasks: TaskView[] }) {
     <div className="space-y-2">
       {active.map((x) => (
         <div key={x.id} className="flex flex-wrap items-center gap-3 rounded-[var(--radius-box)] border border-acc/40 bg-tint px-3.5 py-2.5 text-[13.5px]">
-          <b className="font-semibold">{t('kind.' + x.kind)}</b>
+          <b className="font-semibold">{t('kind.' + x.kind)}{x.object ? ' · ' + x.object : ''}</b>
           <span className="text-mute">
             {x.status === 'waiting' ? t(x.wait_reason ?? 'tasks.status.waiting', x.wait_params)
               : t('overview.step', { n: x.step + 1, of: Math.max(x.steps.length, 1), name: x.steps[x.step] ?? '' }) + ' · ' + duration(now - (x.started_at ?? now), t)}

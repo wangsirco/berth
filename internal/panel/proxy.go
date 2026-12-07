@@ -3,6 +3,7 @@ package panel
 import (
 	"context"
 	"encoding/json"
+	agentproxy "github.com/wangsirco/berth/internal/agent/proxy"
 	"log"
 	"net/http"
 	"slices"
@@ -248,8 +249,9 @@ func (a *App) proxyApply(ctx context.Context) error {
 	}
 	if !slices.ContainsFunc(nodes, func(n *ProxyNode) bool { return n.Enabled }) {
 		// nothing to serve: keep it stopped (it takes memory and a port for nothing)
-		return a.call(ctx, "local", "POST", "/v1/proxy/stop", nil, &st)
+		return a.idleProxy(ctx)
 	}
+	a.expectRunning("local", proxyContainer)
 	if err := a.call(ctx, "local", "POST", "/v1/proxy/restart", nil, &st); err != nil {
 		return err
 	}
@@ -744,4 +746,14 @@ func keepSecrets(n, old *ProxyNode) {
 	if n.Created == 0 {
 		n.Created = old.Created
 	}
+}
+
+// proxyContainer: the Xray container
+const proxyContainer = agentproxy.Container
+
+// idleProxy stops Xray when there is no node to serve, and marks the stop as Berth's own,
+// so the container monitor does not report it as down.
+func (a *App) idleProxy(ctx context.Context) error {
+	a.expectStopped("local", proxyContainer)
+	return a.call(ctx, "local", "POST", "/v1/proxy/stop", nil, nil)
 }
