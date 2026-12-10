@@ -2,6 +2,25 @@
 
 简体中文在前，English below each version.
 
+## 2.6.1 · 2026-12-10
+
+这一版让 Berth 和 Wharf 配对后，两个方向都能直接免登录跳转，不用再事后手动对应用户。
+
+### Wharf 配对
+- 配对时会自动把同意配对的 Wharf 管理员和发起配对的 Berth 用户对应起来。从 Wharf 点「打开 Berth」、从 Berth 点「打开 Wharf」，都能直接登录。
+- 用户对应改为以 Wharf 一侧为准：在 Wharf「用户对应」里设置一次，两个方向都能用。已经配对好的不用重新配对。
+- 手动设过的对应不会被覆盖；旧版 Wharf 照常配对，按 Berth 这边的对应登录。
+
+---
+
+This release lets Berth and Wharf sign you in both ways right after pairing, without mapping users by hand afterwards.
+
+- **Wharf pairing**
+  - Pairing maps the Wharf admin who allowed it to the Berth user who started it, so "Open Berth" in Wharf and "Open Wharf" in Berth both sign you straight in.
+  - User mapping now follows Wharf: set it once in Wharf's "User mapping" and it works both ways. Existing pairings don't need to pair again.
+  - Mappings set by hand are kept.
+  - Older Wharf versions still pair as before and use Berth's own mapping.
+
 ## 2.6.0 · 2026-12-08
 
 这一版我们从一台全新的服务器开始，像普通用户一样把常用功能完整用了一遍：安装、网站、应用商店、数据库、文件、备份、防火墙、通知和成员权限。路上碰到的 66 处不顺手、报错和隐患全部修好了。最重要的几件：商店里的应用装好后不再有空密码或默认密码；数据库的系统库不会再被误删；备份任务能正常保存，在 Fedora、RHEL 这类系统上也能恢复；操作失败时不会再提示「完成」。

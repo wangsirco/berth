@@ -57,7 +57,8 @@ func TestWharfLink(t *testing.T) {
 	if !strings.HasPrefix(st["redirect"].(string), wf.URL+"/pair/berth?") || red.Query().Get("berth_fp") != c.app.caFP() || code == "" {
 		t.Fatalf("redirect: %v", st)
 	}
-	wf.Code = code // Wharf's approval page hands the same code back
+	wf.Code = code        // Wharf's approval page hands the same code back
+	wf.WharfUser = "boss" // the Wharf admin who allows the pairing
 	if r, _ := c.do("POST", "/api/v1/wharf/pair/finish", map[string]string{"code": "wrong"}); r.StatusCode != 400 {
 		t.Fatal("wrong code accepted")
 	}
@@ -74,6 +75,12 @@ func TestWharfLink(t *testing.T) {
 	}
 	if !strings.HasPrefix(wf.BerthToken, "berth_wrf_") || wf.BerthFP != c.app.caFP() {
 		t.Fatalf("Wharf got %q %q", wf.BerthToken, wf.BerthFP)
+	}
+	// both sides map the two people at once: Wharf learns who paired, Berth who allowed it
+	var mapped string
+	c.app.db.QueryRow(`SELECT u.username FROM wharf_user_map m JOIN users u ON u.id = m.berth_user_id WHERE m.wharf_user='boss'`).Scan(&mapped)
+	if wf.BerthUser != "root" || mapped != "root" {
+		t.Fatalf("pairing users: Wharf got %q, Berth mapped boss to %q", wf.BerthUser, mapped)
 	}
 	if r, _ := c.do("POST", "/api/v1/wharf/pair/start", map[string]string{"url": wf.URL, "fp": wf.FP}); r.StatusCode != 409 {
 		t.Fatal("paired twice")
@@ -277,6 +284,24 @@ func TestWharfLink(t *testing.T) {
 	}
 	if code2, _ := wf.CallBerth(hc, c.srv.URL, "POST", "/sso/ticket", map[string]string{"wharf_user": "admin", "return_to": "/local/sites"}); code2 != 403 {
 		t.Fatal("ticket without a user mapping")
+	}
+	// Wharf keeps the map now and names the Berth user itself; it wins over Berth's own map
+	c.mkUser("ops", "correct horse 9", "admin")
+	if code2, _ := wf.CallBerth(hc, c.srv.URL, "POST", "/sso/ticket", map[string]string{"wharf_user": "admin", "berth_user": "nobody"}); code2 != 403 {
+		t.Fatal("ticket for a Berth user that does not exist")
+	}
+	_, tkOps := wf.CallBerth(hc, c.srv.URL, "POST", "/sso/ticket", map[string]string{"wharf_user": "boss", "berth_user": "ops", "return_to": "/"})
+	opsJar, _ := cookiejar.New(nil)
+	opsC := &http.Client{Transport: hc.Transport, Jar: opsJar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if resp, err = opsC.Get(tkOps["url"].(string)); err != nil || resp.StatusCode != 302 || resp.Header.Get("Location") != "/" {
+		t.Fatalf("sso by berth_user: %v %v", err, resp)
+	}
+	resp, _ = opsC.Get(c.srv.URL + "/api/v1/me")
+	var meOps map[string]any
+	json.NewDecoder(resp.Body).Decode(&meOps)
+	resp.Body.Close()
+	if meOps["username"] != "ops" {
+		t.Fatalf("berth_user did not win over Berth's map: %v", meOps)
 	}
 	c.do("PUT", "/api/v1/wharf/users", map[string]string{"wharf_user": "admin", "berth_user": "root"})
 	_, tk := wf.CallBerth(hc, c.srv.URL, "POST", "/sso/ticket", map[string]string{"wharf_user": "admin", "return_to": "/local/sites"})

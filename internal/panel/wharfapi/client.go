@@ -120,6 +120,7 @@ type ExchangeRequest struct {
 	BerthName  string `json:"name"`
 	BerthURL   string `json:"berth_url"`
 	BerthFP    string `json:"berth_fp"`
+	BerthUser  string `json:"berth_user,omitempty"` // the Berth user pairing; Wharf maps it to whoever allows the pairing
 }
 
 // MarshalJSON also sends the token and name under their earlier keys.
@@ -147,6 +148,7 @@ type ExchangeResult struct {
 	ExpiresAt int64    `json:"expires_at,omitempty"` // 0 = never
 	Targets   []Target `json:"targets"`              // devices Berth may point forwards at
 	TargetIPs []string `json:"target_ips"`           // the same, as addresses (filled from targets)
+	WharfUser string   `json:"wharf_user,omitempty"` // the Wharf user who allowed the pairing
 }
 
 // Exchange trades the one-time code for the pairing token (server to server, pinned).

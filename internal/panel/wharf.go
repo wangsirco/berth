@@ -499,12 +499,13 @@ func (a *App) wharfInTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		WharfUser string `json:"wharf_user"`
+		BerthUser string `json:"berth_user"` // from Wharf's user map; the request is signed with the pairing key
 		ReturnTo  string `json:"return_to"`
 		Via       string `json:"via"` // lan | public: which of Berth's names to land on (protocol 3)
 	}
 	json.Unmarshal(body, &in)
-	var uid int64
-	if a.db.QueryRow(`SELECT berth_user_id FROM wharf_user_map WHERE wharf_user=?`, in.WharfUser).Scan(&uid) != nil {
+	uid, ok := a.wharfTicketUser(in.BerthUser, in.WharfUser)
+	if !ok {
 		writeJSON(w, 403, map[string]string{"error": "这个 Wharf 用户没有对应的 Berth 用户"})
 		return
 	}
@@ -630,8 +631,9 @@ func (a *App) finishWharfPair(ctx context.Context, state, code string, actor cha
 func (a *App) completeWharfPair(ctx context.Context, wharfURL, fp, berthURL, code string, actor change.Actor, mode string) (wharfapi.ExchangeResult, error) {
 	inbound := "berth_wrf_" + sign.RandomHex(24)
 	name := firstNonEmpty(a.setting("panel.name"), "Berth")
+	pairer := a.pairingUser(actor)
 	res, err := wharfapi.Exchange(ctx, wharfURL, fp, wharfapi.ExchangeRequest{Code: code, BerthToken: inbound, BerthName: name,
-		BerthURL: berthURL, BerthFP: a.caFP()})
+		BerthURL: berthURL, BerthFP: a.caFP(), BerthUser: usernameOf(pairer)})
 	if err != nil {
 		return res, a.wharfErr(err)
 	}
@@ -657,7 +659,57 @@ func (a *App) completeWharfPair(ctx context.Context, wharfURL, fp, berthURL, cod
 		VALUES(1,?,?,?,?,?,?,?,'',?,?,?,'active',?,?,?,?)`, wharfURL, res.WharfName, fp, enc, hashToken(inbound), string(scopes), string(targets), now, now, res.ExpiresAt, inEnc, mode, peerLAN, peerPub)
 	a.pipe.Record(actor, "local", "wharf.pair", map[string]any{"url": wharfURL, "scopes": res.Scopes}, change.Plan{
 		Summary: "plan.wharf.pair", SummaryP: map[string]any{"name": res.WharfName, "url": wharfURL}, Risk: change.RiskMedium})
+	a.mapPairingUser(res.WharfUser, pairer)
 	go a.wharfRefresh(context.Background(), true) // learn Wharf's protocol: v2 stops sending tokens
 	go a.adoptLANName(res.Scopes)                 // the router answers host.lan: that becomes the panel's name
 	return res, nil
+}
+
+// pairingUser is the Berth user who started the pairing (nil for a token or the system).
+func (a *App) pairingUser(actor change.Actor) *User {
+	if actor.Type != "user" {
+		return nil
+	}
+	id, err := strconv.ParseInt(actor.ID, 10, 64)
+	if err != nil || id <= 0 {
+		return nil
+	}
+	u, err := a.userByID(id)
+	if err != nil || u.Disabled {
+		return nil
+	}
+	return u
+}
+
+func usernameOf(u *User) string {
+	if u == nil {
+		return ""
+	}
+	return u.Username
+}
+
+// mapPairingUser maps the Wharf user who allowed the pairing to the Berth user who started it,
+// so "Open Berth" works both ways at once. A mapping someone set by hand is kept.
+func (a *App) mapPairingUser(wharfUser string, u *User) {
+	wharfUser = strings.TrimSpace(wharfUser)
+	if u == nil || wharfUser == "" || len(wharfUser) > 64 {
+		return
+	}
+	a.db.Exec(`INSERT OR IGNORE INTO wharf_user_map(wharf_user, berth_user_id) VALUES(?,?)`, wharfUser, u.ID)
+}
+
+// wharfTicketUser: who a sign-in ticket from Wharf is for. Wharf keeps the user map now and
+// names the Berth user itself; Berth's own map is the fallback for older Wharf versions.
+func (a *App) wharfTicketUser(berthUser, wharfUser string) (int64, bool) {
+	var uid int64
+	if berthUser = strings.TrimSpace(berthUser); berthUser != "" {
+		var disabled bool
+		if a.db.QueryRow(`SELECT id, disabled FROM users WHERE username=?`, berthUser).Scan(&uid, &disabled) == nil && !disabled {
+			return uid, true
+		}
+	}
+	if wharfUser != "" && a.db.QueryRow(`SELECT berth_user_id FROM wharf_user_map WHERE wharf_user=?`, wharfUser).Scan(&uid) == nil {
+		return uid, true
+	}
+	return 0, false
 }

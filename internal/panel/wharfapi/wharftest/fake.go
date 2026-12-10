@@ -28,6 +28,8 @@ type Fake struct {
 	BerthToken string // berth_wrf_ received at exchange
 	BerthURL   string
 	BerthFP    string
+	BerthUser  string // the Berth user named at exchange
+	WharfUser  string // the Wharf user returned at exchange (who allowed the pairing)
 	Paired     bool
 	ProxyFront bool // 443 taken by proxy-front (SNI registration possible)
 	Forwards   map[string]wharfapi.Forward
@@ -118,11 +120,16 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		var extra struct {
 			BerthURL string `json:"berth_url"`
 			BerthFP  string `json:"berth_fp"`
+			User     string `json:"berth_user"`
 		}
 		json.Unmarshal(body, &extra)
-		f.Token, f.BerthToken, f.BerthURL, f.BerthFP = "wharf_bth_"+sign.RandomHex(16), in.Token, extra.BerthURL, extra.BerthFP
-		reply(w, 200, map[string]any{"token": f.Token, "scopes": []string{"forwards", "sni", "ddns", "devices.read", "traffic.read", "bans", "alerts", "sso", "dns", "stats"},
-			"wharf_name": "Wharf · 家里", "targets": []map[string]string{{"ip": "192.168.1.20", "mac": "aa:bb:cc:00:11:22", "name": "mini"}}, "expires_at": 0})
+		f.Token, f.BerthToken, f.BerthURL, f.BerthFP, f.BerthUser = "wharf_bth_"+sign.RandomHex(16), in.Token, extra.BerthURL, extra.BerthFP, extra.User
+		out := map[string]any{"token": f.Token, "scopes": []string{"forwards", "sni", "ddns", "devices.read", "traffic.read", "bans", "alerts", "sso", "dns", "stats"},
+			"wharf_name": "Wharf · 家里", "targets": []map[string]string{{"ip": "192.168.1.20", "mac": "aa:bb:cc:00:11:22", "name": "mini"}}, "expires_at": 0}
+		if f.WharfUser != "" {
+			out["wharf_user"] = f.WharfUser
+		}
+		reply(w, 200, out)
 		return
 	}
 	if path == "/pair/request" && r.Method == "POST" {

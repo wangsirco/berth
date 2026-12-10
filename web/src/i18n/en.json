@@ -6862,7 +6862,7 @@
  "wharf.unpair_how": "After unpairing {name}, both tokens stop working at once.",
  "wharf.unpair_keep": "Keep the mappings Berth made (as ordinary Wharf mappings); otherwise delete them",
  "wharf.user_map": "User mapping (for sign-in links from Wharf)",
- "wharf.user_map_hint": "Wharf users without a mapping cannot jump in. After the jump, the mapped Berth user's permissions apply.",
+ "wharf.user_map_hint": "Pairing maps the Wharf admin who allowed it to you, the one who started it. After that, the mapping set in Wharf's \"User mapping\" wins; this list is used only when Wharf names no one. After the jump you act with the mapped Berth user's permissions.",
  "wharf.via_forward": "WAN port {port}",
  "wharf.via_sni": "443 splitting",
  "wharf.via_tunnel_no_port": "Through the Cloudflare Tunnel, no port needed",

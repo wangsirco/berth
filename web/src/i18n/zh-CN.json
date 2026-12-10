@@ -6862,7 +6862,7 @@
  "wharf.unpair_how": "解除与 {name} 的配对后，双方的令牌立即失效。",
  "wharf.unpair_keep": "保留 Berth 建的映射（转为 Wharf 上的普通映射）；不勾则一并删除",
  "wharf.user_map": "用户对应（从 Wharf 免登录跳过来时用）",
- "wharf.user_map_hint": "没有对应的 Wharf 用户不能免登录跳到 Berth。跳过来后按对应的 Berth 用户的权限操作。",
+ "wharf.user_map_hint": "配对时会自动把同意配对的 Wharf 管理员对应到发起配对的你。以后在 Wharf「用户对应」里设置的优先；这里只在 Wharf 没指定时使用。跳过来后按对应的 Berth 用户的权限操作。",
  "wharf.via_forward": "外网 {port} 端口",
  "wharf.via_sni": "443 分流",
  "wharf.via_tunnel_no_port": "经 Cloudflare 隧道，不用开端口",
